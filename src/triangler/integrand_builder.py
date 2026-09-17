@@ -1,7 +1,10 @@
-from symbolica_vectors import SymbolicaLorenzVec, SymbolicaVec
-from symbolica import S, N, Expression
-from wrapped_eval import THETA, REAL, IMAG
+from functools import lru_cache
+
 import numpy as np
+from symbolica import Expression, N, S
+
+from .symbolic import IMAG, ON_SHELL, REAL, THETA, function_definitions
+from .symbolica_vectors import SymbolicaLorenzVec, SymbolicaVec
 
 HALF = N(1) / N(2)
 EPS = N(np.finfo(np.float64).smallest_subnormal)
@@ -31,7 +34,7 @@ def c_abs(e: Expression):
     """
     returns the absolute value of the complex number e
     """
-    return sqrt(e * e.conj())
+    return e.abs()
 
 
 class IntegrandBuilder:
@@ -91,9 +94,10 @@ class IntegrandBuilder:
     def get_args(self):
         """
         returns all the arguments of the integrand as a list
-        [pi, threshold, a, b, c, m0, m1, m2, [q0,4], [q1,4], [q2,4], [k,3]]
+        [a, b, c, radius, max_imag_root, max_eta_min, mask_width,
+         m0, m1, m2, q0(4), q1(4), q2(4), k(3)]
         where:
-         - threshold is the radius of the threshold subtraction region
+         - radius is the radius of the threshold subtraction region
          - a, b, c are the factors of the integral, the counterterm and the radially integrated counterterm
          - m0, m1, m2 are the internal masses
          - q0, q1, q2 are the internal 4-momenta offsets
@@ -101,7 +105,6 @@ class IntegrandBuilder:
         """
         return (
             [
-                Expression.PI,
                 self.a,
                 self.b,
                 self.c,
@@ -115,12 +118,18 @@ class IntegrandBuilder:
             + [self.k]
         )
 
+    @lru_cache(maxsize=512)
     def ose(self, i: int, k: SymbolicaVec):
         """
         returns  the onshell energy of particle i
         """
-        temp: Expression = k - self.qs[i].spatial()
-        return sqrt(temp.squared() + self.masses[i] ** N(2))
+        temp = k - self.qs[i].spatial()
+        return ON_SHELL(self.masses[i], *temp.values)
+
+    @staticmethod
+    def function_definitions():
+        """Supply these definitions when compiling expressions without WrappedEvaluator."""
+        return function_definitions()
 
     def prefactor(self, k: SymbolicaVec):
         """
@@ -130,6 +139,7 @@ class IntegrandBuilder:
             self.ose(0, k) * self.ose(1, k) * self.ose(2, k)
         )
 
+    @lru_cache(maxsize=512)
     def e_surf(self, i, j, k):
         """
         returns the e-surface (i,j) value at k
@@ -141,10 +151,11 @@ class IntegrandBuilder:
         returns the unsubtracted integrand at self.k
         """
         integrand = N(0)
-        for i, j, k, l in self.part_indices:
-            integrand += 1 / (self.e_surf(i, j, self.k) * self.e_surf(k, l, self.k))
+        for i, j, k, ell in self.part_indices:
+            integrand += 1 / (self.e_surf(i, j, self.k) * self.e_surf(k, ell, self.k))
         return integrand * self.prefactor(self.k)
 
+    @lru_cache(maxsize=128)
     def eta_radius_roots(self, i, j):
         """
         returns the location of the roots of the e-surface (i,j) when parameterized hemispherically with the direction vector self.k_hat
@@ -201,7 +212,7 @@ class IntegrandBuilder:
             + N(2) * q.t()
         )
 
-    def e_surf_counterterm(self, i, j) -> list[(Expression, SymbolicaVec)]:
+    def e_surf_counterterm(self, i, j) -> list[tuple[Expression, Expression]]:
         """
         returns the counterterm for the e-surface (i,j) when parameterized around the origin
         """
@@ -262,12 +273,7 @@ class IntegrandBuilder:
                         selector = THETA(
                             self.subtraction_radius - c_abs(self.r - REAL(r_star))
                         )
-                ct += (
-                    selector
-                    * factor
-                    * (r_star / self.r) ** N(2)
-                    / (self.r - r_star)
-                )
+                ct += selector * factor * (r_star / self.r) ** N(2) / (self.r - r_star)
         return ct
 
     def integrated_counterterm(self):
@@ -278,7 +284,6 @@ class IntegrandBuilder:
         for i, j in self.counterterm_eta_indices:
             values = self.e_surf_counterterm(i, j)
             for factor, r_star in values:
-
                 if self.use_complex_dist:
                     thresh = THETA(
                         self.subtraction_radius**2 - IMAG(r_star) ** 2
@@ -287,7 +292,7 @@ class IntegrandBuilder:
                     thresh = self.subtraction_radius
 
                 if self.center_counterterm_region_at_origin:
-                    integrated = Expression.LOG((thresh - r_star)) - Expression.LOG(
+                    integrated = Expression.LOG(thresh - r_star) - Expression.LOG(
                         -thresh - r_star
                     )
 
@@ -296,8 +301,8 @@ class IntegrandBuilder:
                     real_r_star = REAL(r_star)
                     upper = real_r_star + thresh
                     lower = real_r_star - thresh
-                    integrated = Expression.LOG((upper - r_star)) - Expression.LOG(
-                        (lower - r_star)
+                    integrated = Expression.LOG(upper - r_star) - Expression.LOG(
+                        lower - r_star
                     )
 
                     center = real_r_star
@@ -319,8 +324,17 @@ class IntegrandBuilder:
 
         changing the values of a, b, c allows for disabling subtraction and looking at the different contributions separately
         """
+        unsubtracted, counterterm, integrated = self.components()
         return (
-            self.unsubtracted() * self.a
-            - self.combined_counterterms() * self.b
-            + self.integrated_counterterm() * self.c
+            Expression.IF(self.a, self.a * unsubtracted, 0)
+            - Expression.IF(self.b, self.b * counterterm, 0)
+            + Expression.IF(self.c, self.c * integrated, 0)
+        )
+
+    def components(self):
+        """Outputs suitable for joint optimization and component diagnostics."""
+        return (
+            self.unsubtracted(),
+            self.combined_counterterms(),
+            self.integrated_counterterm(),
         )

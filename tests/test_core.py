@@ -1,0 +1,159 @@
+import numpy as np
+import pytest
+from symbolica import N, S
+
+from triangler.context import (
+    TriangleIntegrandContext,
+    TriangleIntegrandEvaluator,
+    spherical,
+)
+from triangler.integrand_builder import IntegrandBuilder
+from triangler.integrator import ComplexIntegrator
+from triangler.runtime import jit_supported
+from triangler.symbolica_vectors import SymbolicaLorenzVec, SymbolicaVec
+from triangler.wrapped_eval import IMAG, REAL, THETA, WrappedEvaluator
+
+
+def test_vectors():
+    v = SymbolicaVec([1, 2, 3])
+    assert v.squared() == N(14)
+    p = SymbolicaLorenzVec([4, 1, 2, 3])
+    assert p.squared() == N(2)
+    assert (p - 1).values == tuple(map(N, [3, 0, 1, 2]))
+    assert isinstance(p + 1, SymbolicaLorenzVec)
+    with pytest.raises(ValueError):
+        SymbolicaVec([1, 2])
+
+
+@pytest.mark.parametrize("jit", [False, True])
+def test_complex_operations_and_broadcasting(jit):
+    if jit and not jit_supported():
+        pytest.skip("This machine does not allow executable JIT memory.")
+    z = S("test_z")
+    v = SymbolicaVec.from_name("test_v")
+    evaluator = WrappedEvaluator(
+        [REAL(z), IMAG(z), THETA(z), v.squared()], [z, v], jit=jit
+    )
+    points = np.array([-2 + 3j, 0j, 4 - 5j])
+    result = evaluator.evaluate([points, [1, 2, 3]])
+    np.testing.assert_allclose(result, [[-2, 3, 0, 14], [0, 0, 0, 14], [4, -5, 1, 14]])
+    with pytest.raises(ValueError):
+        evaluator.evaluate([points])
+    assert evaluator.evaluate([np.empty(0), np.empty((0, 3))]).shape == (0, 4)
+
+
+def test_contexts_do_not_share_mutable_defaults():
+    first, second = TriangleIntegrandContext(), TriangleIntegrandContext()
+    first.masses[0] = 5
+    first.p1[0] = 8
+    assert second.masses[0] == 1
+    assert second.p1[0] == 2
+
+
+def test_constant_evaluator():
+    assert WrappedEvaluator(N(2), []).evaluate([])[0] == 2
+
+
+def test_unsubtracted_against_numpy():
+    ib = IntegrandBuilder()
+    ctx = TriangleIntegrandContext(masses=[1 - 0.1j, 2 - 0.2j, 3 - 0.3j])
+    evaluator = TriangleIntegrandEvaluator(
+        WrappedEvaluator(ib.unsubtracted(), ib.get_args()), ctx
+    )
+    momenta = np.array([[0.2, 0.3, 0.5], [1.1, -0.7, 0.4], [-0.3, 0.8, 1.2]])
+    qs, masses = ctx.get_ordered_qs_and_masses()
+    energies = np.sqrt(
+        np.sum((momenta[:, None, :] - np.array(qs)[None, :, 1:]) ** 2, axis=-1)
+        + np.array(masses) ** 2
+    )
+
+    def eta(i, j):
+        return energies[:, i] + energies[:, j] + qs[i][0] - qs[j][0]
+
+    expected = sum(1 / (eta(i, j) * eta(k, ell)) for i, j, k, ell in ib.part_indices)
+    expected /= (4 * np.pi) ** 3 * energies.prod(axis=1)
+    np.testing.assert_allclose(evaluator.eval(momenta), expected, rtol=2e-12)
+
+
+def test_radial_roots_and_derivative():
+    ib = IntegrandBuilder()
+    ctx = TriangleIntegrandContext(masses=[0.4 - 0.01j] * 3)
+    qs, masses = ctx.get_ordered_qs_and_masses()
+    roots = WrappedEvaluator(ib.eta_radius_roots(0, 2), ib.get_args())
+    direction = np.array([0.2, 0.3, 1.0])
+    direction /= np.linalg.norm(direction)
+    for radius in roots.evaluate(ctx.get_args() + [direction])[0]:
+        k = radius * direction
+        energies = [
+            np.sqrt(np.sum((k - q[1:]) ** 2) + m * m) for q, m in zip(qs, masses)
+        ]
+        assert abs(energies[0] + energies[2] + qs[0][0] - qs[2][0]) < 1e-10
+
+
+def test_integrator_polynomial_and_nonfinite():
+    def identity(xs):
+        return xs, np.ones(len(xs))
+
+    res = ComplexIntegrator(1).integrate(
+        lambda xs: xs[:, 0] + 2j * xs[:, 0] ** 2, identity, 8, 2000
+    )
+    assert abs(res.real_avg - 0.5) < 6 * res.real_err
+    assert abs(res.imag_avg - 2 / 3) < 6 * res.imag_err
+    assert res.iters == 16000
+    with pytest.raises(FloatingPointError):
+        ComplexIntegrator(1).integrate(
+            lambda xs: np.full(len(xs), np.nan), identity, 1, 100
+        )
+
+
+def test_spherical_jacobian():
+    x = np.array([[0.3, 0.4, 0.7]])
+    step = 1e-6
+    columns = [
+        (spherical(x + np.eye(3)[i] * step)[0] - spherical(x - np.eye(3)[i] * step)[0])[
+            0
+        ]
+        / (2 * step)
+        for i in range(3)
+    ]
+    _, jacobian = spherical(x)
+    assert abs(np.linalg.det(np.column_stack(columns))) == pytest.approx(
+        jacobian[0], rel=1e-8
+    )
+
+
+def test_disabled_singular_counterterms_are_not_evaluated():
+    ib = IntegrandBuilder()
+    ctx = TriangleIntegrandContext(p1=np.zeros(4), p2=np.zeros(4))
+    ctx.only_unsubtracted()
+    combined = TriangleIntegrandEvaluator(
+        WrappedEvaluator(ib.combined_result(), ib.get_args()), ctx
+    )
+    k = np.array([0.2, 0.3, 0.4])
+    energy = np.sqrt(np.dot(k, k) + 1)
+    expected = 6 / (4 * energy**2) / ((4 * np.pi) ** 3 * energy**3)
+    assert combined.eval(k) == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "centered,smooth,complex_distance",
+    [(True, False, False), (False, True, False), (False, False, True)],
+)
+def test_counterterms_jit_match_interpreter(centered, smooth, complex_distance):
+    if not jit_supported():
+        pytest.skip("This machine does not allow executable JIT memory.")
+    ib = IntegrandBuilder()
+    ib.center_counterterm_region_at_origin = centered
+    ib.smooth_mask = smooth
+    ib.use_complex_dist = complex_distance
+    ctx = TriangleIntegrandContext(masses=[0.4 - 0.04j] * 3)
+    ctx.set_external_momenta(1, 3, 8)
+    expressions = ib.components()
+    slow = WrappedEvaluator(expressions, ib.get_args(), jit=False)
+    fast = WrappedEvaluator(expressions, ib.get_args())
+    args = ctx.get_args() + [
+        np.array([[0.2, 0.3, 0.4], [0.4, -0.7, 1.2], [0.1, 0.3, -1.5]])
+    ]
+    expected = slow.evaluate(args)
+    assert np.isfinite(expected).all()
+    np.testing.assert_allclose(fast.evaluate(args), expected, rtol=1e-10, atol=1e-14)

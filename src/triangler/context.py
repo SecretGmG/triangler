@@ -1,10 +1,27 @@
-from typing import Callable
-import numpy as np
-import matplotlib.pyplot as plt
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import wraps
 
-from integrand_builder import IntegrandBuilder
-from plot_util import plot_complex, plot_complex_plane
-from wrapped_eval import WrappedEvaluator
+import matplotlib.pyplot as plt
+import numpy as np
+
+from .integrand_builder import IntegrandBuilder
+from .plot_util import plot_complex, plot_complex_plane
+from .wrapped_eval import WrappedEvaluator
+
+
+def _preserve_coefficients(method):
+    """Keep diagnostic plots from changing subsequent integrations."""
+
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        previous = self.context.a, self.context.b, self.context.c
+        try:
+            return method(self, *args, **kwargs)
+        finally:
+            self.context.a, self.context.b, self.context.c = previous
+
+    return wrapped
 
 
 def norm(v):
@@ -57,6 +74,7 @@ def spherical(xs):
     return r[:, None] * v, jac
 
 
+@dataclass
 class TriangleIntegrandContext:
     """
     Manages the constant (hyper-)parameters of the triangle integrand
@@ -64,21 +82,21 @@ class TriangleIntegrandContext:
     evaluating and plotting the integrand
     """
 
-    origin = np.array([0, 0, 0, 0])
+    origin: np.ndarray = field(default_factory=lambda: np.zeros(4))
 
-    p1 = np.array([2, 1, 0, 0])
-    p2 = np.array([2, -1, 0, 0])
+    p1: np.ndarray = field(default_factory=lambda: np.array([2.0, 1.0, 0.0, 0.0]))
+    p2: np.ndarray = field(default_factory=lambda: np.array([2.0, -1.0, 0.0, 0.0]))
 
-    masses = [1.0, 1.0, 1.0]
+    masses: list[complex] = field(default_factory=lambda: [1.0, 1.0, 1.0])
 
-    subtraction_width = 5.0
-    max_imag_root_part = 1e15
-    max_eta_min = 0.0
-    mask_width = 5.0
+    subtraction_width: float = 5.0
+    max_imag_root_part: float = 1e15
+    max_eta_min: float = 0.0
+    mask_width: float = 5.0
 
-    a = 1.0
-    b = 1.0
-    c = 1.0
+    a: float = 1.0
+    b: float = 1.0
+    c: float = 1.0
 
     def only_integrated_counterterm(self):
         self.a = 0
@@ -123,7 +141,9 @@ class TriangleIntegrandContext:
         to conform to the expected ordering of the integrand
         """
 
-        return zip(*sorted(zip(self.get_qs(), self.masses), key=lambda q: q[0][0]))
+        return zip(
+            *sorted(zip(self.get_qs(), self.masses, strict=True), key=lambda q: q[0][0])
+        )
 
     def get_args(self):
         """
@@ -133,7 +153,6 @@ class TriangleIntegrandContext:
 
         return (
             [
-                np.pi,
                 self.a,
                 self.b,
                 self.c,
@@ -148,11 +167,11 @@ class TriangleIntegrandContext:
 
     def get_reference(self) -> complex:
         """
-        returns the reference value of the integration using oneloop_bridge
+        Return the finite oneloopmaster C0 coefficient in this project's normalization.
         """
-        from oneloop_bridge import three_point, TO_FEYNMAN
+        from .reference import triangle_reference
 
-        res = three_point(
+        return triangle_reference(
             norm(self.p1),
             norm(self.p2),
             norm(self.p1 + self.p2),
@@ -160,10 +179,6 @@ class TriangleIntegrandContext:
             self.masses[1] ** 2,
             self.masses[2] ** 2,
         )
-        assert res.epsilon_minus_1 == 0
-        assert res.epsilon_minus_2 == 0
-
-        return res.epsilon_0 * TO_FEYNMAN
 
     def set_external_momenta(self, p1_sq, p2_sq, p3_sq):
         """
@@ -175,6 +190,10 @@ class TriangleIntegrandContext:
         p1.z >= 0, p2.z <= 0
         """
 
+        if not np.all(np.isfinite([p1_sq, p2_sq, p3_sq])) or p3_sq <= 0:
+            raise ValueError(
+                "The center-of-momentum frame requires finite invariants and p3_sq > 0."
+            )
         s = p3_sq
         sqrt_s = np.sqrt(s)
 
@@ -194,8 +213,6 @@ class TriangleIntegrandContext:
         self.p2 = np.array([E2, 0.0, 0.0, -p_abs])
 
 
-
-
 class TriangleIntegrandEvaluator:
     """
     provides functions for evaluating and plotting compiled expressions
@@ -206,7 +223,7 @@ class TriangleIntegrandEvaluator:
         if evaluator is None:
             ib = IntegrandBuilder()
             evaluator = WrappedEvaluator(
-                ib.combined_result(), ib.get_args(), "combined_result", True
+                ib.combined_result(), ib.get_args(), "combined_result"
             )
         self.evaluator = evaluator
 
@@ -218,14 +235,18 @@ class TriangleIntegrandEvaluator:
         """
         evaluates the integrand at k
         """
+        k = np.asarray(k)
+        if k.ndim == 0 or k.shape[-1] != 3:
+            raise ValueError("Momentum must have a final axis of length 3.")
         shape = k.shape[:-1]
         return self.evaluator.evaluate(
             self.context.get_args() + [k.reshape(-1, 3)]
         ).reshape(shape)
 
+    @_preserve_coefficients
     def plot_threshold_subtraction(
-        self, x_lim, y_lim, x_axis: int = 0, y_axis: int = 1, res=200
-    ,clip = 100):
+        self, x_lim, y_lim, x_axis: int = 0, y_axis: int = 1, res=200, clip=100
+    ):
         """
         Visualizes the threshold subtraction procedure to successfully visualize the thresholds a clip value may be provided, which clips the function at the percentile of the given clip value
         """
@@ -248,8 +269,7 @@ class TriangleIntegrandEvaluator:
         ks_line_jac = np.sum(ks_line**2, axis=1)
 
         self.context.only_unsubtracted()
-        plt.figure(figsize=(20, 10))
-        plt.subplots(2, 3, height_ratios=[3,2], figsize=(20,10))
+        plt.subplots(2, 3, height_ratios=[3, 2], figsize=(20, 10))
         plt.subplot(2, 3, 1)
         plt.title("Unsubtracted integrand")
         integrand = (self.eval(ks_plane) * ks_plane_jac).reshape(res, res)
@@ -343,9 +363,11 @@ class TriangleIntegrandEvaluator:
 
 
 def clip_abs(x, clip):
-    return x*np.clip(np.abs(x), None, np.percentile(np.abs(x), clip))/(np.abs(x) + 1e-10)
-
-
+    return (
+        x
+        * np.clip(np.abs(x), None, np.percentile(np.abs(x), clip))
+        / (np.abs(x) + 1e-10)
+    )
 
 
 class ThresholdFinder:
@@ -368,27 +390,33 @@ class ThresholdFinder:
     root_b : int, optional
         Which root to select from the eta_b root list.
     """
-    def __init__(self, ctx, eta_a = (0,1), eta_b = (0,2), root_a = 0, root_b = 1):
+
+    def __init__(self, ctx, eta_a=(0, 1), eta_b=(0, 2), root_a=0, root_b=1):
         ib = IntegrandBuilder()
         a = ib.eta_radius_roots(*eta_a)[root_a]
         b = ib.eta_radius_roots(*eta_b)[root_b]
-        self.a_eval = TriangleIntegrandEvaluator(WrappedEvaluator(a, ib.get_args(), "a"), ctx)
-        self.b_eval = TriangleIntegrandEvaluator(WrappedEvaluator(b, ib.get_args(), "b"), ctx)
+        self.a_eval = TriangleIntegrandEvaluator(
+            WrappedEvaluator(a, ib.get_args(), "a"), ctx
+        )
+        self.b_eval = TriangleIntegrandEvaluator(
+            WrappedEvaluator(b, ib.get_args(), "b"), ctx
+        )
         self.ctx = ctx
-    
+
     def get_root_a(self) -> float:
-        return self.a_eval.eval(np.array([0,0,1])).real # type: ignore
+        return self.a_eval.eval(np.array([0, 0, 1])).real  # type: ignore
+
     def get_root_b(self) -> float:
-        return self.b_eval.eval(np.array([0,0,1])).real # type: ignore
-    
+        return self.b_eval.eval(np.array([0, 0, 1])).real  # type: ignore
+
     def find_threshold(
-    self,
-    parameter: Callable[[float], None],
-    lower_bound: float,
-    upper_bound: float,
-    max_iter: int = 1000,
-    tol: float = 1e-10,
-) -> float | None:
+        self,
+        parameter: Callable[[float], None],
+        lower_bound: float,
+        upper_bound: float,
+        max_iter: int = 1000,
+        tol: float = 1e-10,
+    ) -> float | None:
         """
         Find a parameter value where the two roots coincide using bisection.
 
@@ -418,6 +446,7 @@ class ThresholdFinder:
             Parameter value at which the two roots coincide, or None if no
             bracketing solution exists or convergence fails.
         """
+
         def eval_diff(x: float) -> float:
             _ = parameter(x)
             return self.get_root_a() - self.get_root_b()
@@ -427,11 +456,14 @@ class ThresholdFinder:
 
         # Check if a solution is bracketed
         if f_low == 0:
+            parameter(lower_bound)
             return lower_bound
         if f_up == 0:
             return upper_bound
         if f_low * f_up > 0:
-            print(f"Bounds do not bracket a solution: f(lower)={f_low}, f(upper)={f_up}")
+            print(
+                f"Bounds do not bracket a solution: f(lower)={f_low}, f(upper)={f_up}"
+            )
             return None
 
         lo, hi = lower_bound, upper_bound
@@ -451,4 +483,4 @@ class ThresholdFinder:
                 lo = mid
                 f_lo = f_mid
         print("Maximum iterations reached without convergence")
-        return mid
+        return None

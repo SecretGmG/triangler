@@ -1,59 +1,146 @@
-# Numerical Evaluation of the Scalar Triangle with Complex Masses
+# Triangler
 
-This repository contains **all code used to generate the numerical results and figures** presented in the thesis *Regularising complex-valued thresholds in numerical integration of loop integrals*
+Numerical scalar triangle integrals with complex masses, using the Cross-Free
+Family representation and threshold subtraction. The study notebooks reproduce
+the calculations for *Regularising complex-valued thresholds in numerical
+integration of loop integrals*.
 
-The focus is on the **numerical evaluation of the scalar triangle integral** in the Cross-Free Family representation, including **threshold subtraction for complex internal masses**.
+## Setup
 
+Requires Python 3.12+, uv, a Rust toolchain supporting edition 2024, a C/C++
+compiler and the usual native build tools for GMP/MPFR. From the repository root:
 
-## Overview
+```sh
+bash scripts/bootstrap.sh
+uv run marimo edit notebooks/triangle.py
+```
 
-The repository provides:
+The bootstrap downloads pinned dependencies into ignored `.deps/`, applies
+oneloopmaster's upstream development patches, and builds **one shared
+Symbolica/oneloopmaster Python kernel**. First compilation takes several minutes.
+Subsequent `uv sync --all-extras` calls reuse the build.
+Python dependencies are locked in `uv.lock`; `native/Cargo.lock` fixes the host's
+Rust dependencies, and the build enforces `--locked`.
 
-Generation and compilation of the following expressions using the symbolica library is implemented in `integrand_builder.py`
+The small local `native/oneloop-lazy-jit.patch` delays upstream's manual SymJIT
+cache initialization until that backend is requested. This permits native C0
+evaluation on machines that prohibit executable JIT memory, without changing
+integral formulas. Triangler probes JIT availability and uses Symbolica's
+optimized interpreter when it is unavailable. `WrappedEvaluator(..., jit=False)`
+also selects that mode explicitly; `jit=True` requires executable memory.
 
-* The CFF representation of the scalar triangle
-* Counterterms for threshold subtraction for E-surfaces, even with complex thresholds
-* The integrated counterterm, scaled by a mask, such that it can be integrated alongside the threshold subtracted integrand
+This uses the **Symbolica 3 development line**, not the PyPI Symbolica 2.2 wheel.
+The pinned development checkout still reports an internal package version of
+2.2.0. Revisions, rather than that version label, identify this environment:
 
-The integrand builder additionally supports toggling of the following features
+| Component | Pinned source |
+| --- | --- |
+| oneloopmaster | `5c7fd5d865601689bcd4644ad46a4736e8ba1ecd` |
+| Symbolica development | `fb845d34bda8ccf1fedef6544d3aa46dc24944e3` + oneloopmaster's patch |
+| SymJIT | 2.24.1 release archive + oneloopmaster's patch |
 
-* Threshold subtraction on/off
-* Centered vs sliver subtraction regions
-* Constant vs width-dependent subtraction masks
-* Per-sample vs minimum-value E-surface existence conditions
-* Gaussian vs step-function smearing of integrated counterterms
+Do not install a separate `symbolica` or `symbolica-community` wheel into this
+environment: the `oneloop-symbolica-host` distribution owns `symbolica.core`.
+The bootstrap removes the old `symbolica` distribution when upgrading an
+existing environment. Symbolica's normal licensing requirements apply.
 
-These expressions can be compiled into optimized assembly. `wrapped_eval.py` implements utility functions for building and loading such compiled evaluators.
+Upstream build details: [Python host](https://github.com/alphal00p/oneloopmaster/tree/5c7fd5d865601689bcd4644ad46a4736e8ba1ecd/python),
+[dependency patches](https://github.com/alphal00p/oneloopmaster/blob/5c7fd5d865601689bcd4644ad46a4736e8ba1ecd/patches/README.md).
 
-To facilitate complex integration with symbolica a custom integration routine is needed, which is implemented in `integrator.py`. It splits the integration of the real and complex parts, while still using the absolute value of the integrand to update the grid sampler of the **VEGAS** implementation of symbolica.
+## Notebooks
 
-The `TriangleIntegrandContext` class, which is implemented in `context.py` implements methods to define the hyperparameters and parameters for the integration. This includes the external momenta and (complex valued) masses of the propagators.
+All notebooks are plain Python marimo apps; Jupyter is no longer required.
 
+- `triangle.py`: interactive mass/width controls, integrand plot and integration.
+- `small_width.py`, `threshold_masses.py`, `anomalous_thresholds.py`: original numerical scans.
+- `gl_comp.py`: comparison study, including the previously local notebook.
+- `e_surface.py`, `newton_method.py`, `thresh.py`: geometry and root studies.
+- `presentation.py`: thesis explanations and animations.
 
-## Dependencies
+Open any with `uv run marimo edit notebooks/<name>.py`. Original studies have a
+**Run study** button: their stateful calculations run in sequence within one
+cell. This preserves context mutations and random-number ordering. The new
+triangle explorer separates its controls and computations reactively.
+Study settings remain editable in the Python source. Long scans and animation
+exports can take minutes. Figures are written to the repository's `images/`
+directory, independently of the working directory.
 
-### Symbolica
+The optional `visualization` extra supplies PyVista for the 3D studies and is
+installed by the bootstrap. For a minimal installation after bootstrapping, use
+`uv sync`; numerical integrations and matplotlib plots do not require PyVista.
 
-This project **requires Symbolica** for:
+## Python API
 
-* Compiled symbolic expressions
-* VEGAS integration
+```python
+from triangler.context import TriangleIntegrandContext, TriangleIntegrandEvaluator, spherical
+from triangler.integrand_builder import IntegrandBuilder
+from triangler.integrator import ComplexIntegrator
+from triangler.wrapped_eval import WrappedEvaluator
 
-Follow the installation instructions at:
-[https://symbolica.io/](https://symbolica.io/)
+context = TriangleIntegrandContext(masses=[2 - 0.1j] * 3)
+context.set_external_momenta(0.1, 0.2, 1.0)
+builder = IntegrandBuilder()
+evaluator = WrappedEvaluator(builder.unsubtracted(), builder.get_args())
+triangle = TriangleIntegrandEvaluator(evaluator, context)
+result = ComplexIntegrator(3).integrate(triangle.eval, spherical, 10, 3000)
+print(result)
+print(context.get_reference())
+```
 
-### Reference Values (OneLOop)
+`builder.combined_result()` includes subtraction and the smeared integrated
+counterterm. Builder options select centered/sliver regions, Gaussian/step
+masks, complex-distance bounds and per-sample threshold checks.
+`builder.components()` returns three expressions for joint evaluation.
 
-To validate the numerical integration, results are compared against **OneLOop**.
+Expressions use native absolute values, conjugation and conditional branches.
+On-shell energies use a shared, non-inlined `FunctionDefinition`, so pole
+substitutions do not repeatedly expand the energy formula. Surfaces reuse
+immutable symbolic vectors. Symbolica
+optimizes expressions together, sharing repeated work; evaluators are cached
+in memory by expression and parameter order. There is no generated C++/shared
+library cache or working-directory-dependent compilation. Disabled terms are
+conditional so an irrelevant singular counterterm does not contaminate an
+unsubtracted evaluation. Complex fast-math is disabled to retain branch choices.
 
-This repo expects the separate package **OneLOopBridge** which proves a Python and Rust API to the original Fortran code.
+The complex VEGAS integrator trains on the magnitude by default and retains
+separate real, imaginary and absolute estimates. Non-finite samples raise an
+error instead of being silently discarded. Results expose `complex_result()`,
+`err_abs()`, `relative_abs_err()` (relative to the integral of the magnitude),
+and `rsd()`.
 
-* **OneLOopBridge**
-  [https://github.com/SecretGmG/OneLOopBridge](https://github.com/SecretGmG/OneLOopBridge)
+## Reference integrals
 
-Install it according to its README.
+`triangler.reference` uses `symbolica.community.oneloop` from oneloopmaster.
+Inputs are squared real invariants and squared complex masses with nonpositive
+imaginary parts. Coefficients are ordered finite, simple pole, double pole.
+The conversion to this project's normalization is `-1/(16*pi**2)`.
+A divergent reference raises an error instead of dropping its Laurent poles.
+`triangle_expressions()` exposes the analytic coefficients as native Symbolica
+expressions in the same kernel.
 
+oneloopmaster is a development implementation with documented coverage limits;
+it is not a claim of complete Fortran parity. Consult its
+[native audit](https://github.com/alphal00p/oneloopmaster/blob/5c7fd5d865601689bcd4644ad46a4736e8ba1ecd/NATIVE_RELEASE_AUDIT.md)
+when using exceptional kinematics. The old local `OneLOopBridge/` and
+`evaluators/` directories are unused; they are not tracked dependencies.
 
-## License
+## Checks
 
-MIT License
+```sh
+uv run pytest
+uv run ruff check src scripts notebooks tests
+uv run ruff format --check src scripts notebooks tests
+uv run marimo check --strict notebooks
+uv run python scripts/homotopy.py
+```
+
+Tests cover symbolic vector operations, complex branches, batch broadcasting,
+CFF values against a NumPy formula, radial roots, VEGAS error estimates, analytic
+vacuum C0 values and a numerical integration/reference comparison.
+Run Symbolica checks sequentially when using a restricted license.
+
+## License and credits
+
+Project code: MIT. Symbolica has its own license. oneloopmaster is based on
+Andreas van Hameren's OneLOop algorithms; credit
+[OneLOop (2011)](https://doi.org/10.1016/j.cpc.2011.06.011) when using these results.
