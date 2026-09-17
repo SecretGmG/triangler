@@ -32,7 +32,8 @@ def test_native_symbolic_coefficients():
     assert coefficients[2].evaluate({}) == 0
 
 
-def test_triangle_numerical_integral_matches_reference():
+@pytest.mark.parametrize("subtracted", [False, True])
+def test_triangle_numerical_integral_matches_reference(subtracted):
     from triangler.context import (
         TriangleIntegrandContext,
         TriangleIntegrandEvaluator,
@@ -42,11 +43,16 @@ def test_triangle_numerical_integral_matches_reference():
     from triangler.integrator import ComplexIntegrator
     from triangler.wrapped_eval import WrappedEvaluator
 
-    ctx = TriangleIntegrandContext(masses=[2 - 0.1j] * 3)
-    ctx.set_external_momenta(0.1, 0.2, 1.0)
+    ctx = TriangleIntegrandContext(
+        masses=[(0.4 - 0.1j) if subtracted else (2 - 0.1j)] * 3
+    )
+    ctx.set_external_momenta(1, 3, 8)
     ib = IntegrandBuilder()
+    ib.center_counterterm_region_at_origin = False
+    ib.smooth_mask = True
+    expression = ib.combined_result() if subtracted else ib.unsubtracted()
     evaluator = TriangleIntegrandEvaluator(
-        WrappedEvaluator(ib.unsubtracted(), ib.get_args()), ctx
+        WrappedEvaluator(expression, ib.get_args()), ctx
     )
     result = ComplexIntegrator(3).integrate(evaluator.eval, spherical, 10, 3000)
     reference = ctx.get_reference()

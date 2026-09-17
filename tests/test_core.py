@@ -89,6 +89,20 @@ def test_radial_roots_and_derivative():
         ]
         assert abs(energies[0] + energies[2] + qs[0][0] - qs[2][0]) < 1e-10
 
+    derivative = WrappedEvaluator(ib.ddk_eta(0, 2, ib.k), ib.get_args())
+    radius = 1.3
+    step = 1e-5
+
+    def surface(r):
+        return sum(
+            np.sqrt(np.sum((r * direction - qs[i][1:]) ** 2) + masses[i] ** 2)
+            for i in (0, 2)
+        )
+
+    expected = (surface(radius + step) - surface(radius - step)) / (2 * step)
+    actual = derivative.evaluate(ctx.get_args() + [radius * direction])[0]
+    assert actual == pytest.approx(expected, rel=1e-8)
+
 
 def test_integrator_polynomial_and_nonfinite():
     def identity(xs):
