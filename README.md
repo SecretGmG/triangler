@@ -139,6 +139,13 @@ CFF values against a NumPy formula, radial roots, VEGAS error estimates, analyti
 vacuum C0 values and a numerical integration/reference comparison.
 Run Symbolica checks sequentially when using a restricted license.
 
+Validated on the pinned shared kernel: **29 passed, 4 skipped**. The skips require
+executable JIT memory, unavailable on the validation machine; interpreter
+counterterm tests still run. All nine marimo apps start successfully, and both
+unsubtracted and above-threshold subtracted integrals agree with oneloopmaster
+within the tested Monte Carlo uncertainties. The homotopy example and original
+`thresh.py` study were executed; full thesis scans/animations were not rerun.
+
 ## License and credits
 
 Project code: MIT. Symbolica has its own license. oneloopmaster is based on

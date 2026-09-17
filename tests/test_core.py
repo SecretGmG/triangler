@@ -153,8 +153,9 @@ def test_disabled_singular_counterterms_are_not_evaluated():
     "centered,smooth,complex_distance",
     [(True, False, False), (False, True, False), (False, False, True)],
 )
-def test_counterterms_jit_match_interpreter(centered, smooth, complex_distance):
-    if not jit_supported():
+@pytest.mark.parametrize("jit", [False, True])
+def test_counterterm_components(centered, smooth, complex_distance, jit):
+    if jit and not jit_supported():
         pytest.skip("This machine does not allow executable JIT memory.")
     ib = IntegrandBuilder()
     ib.center_counterterm_region_at_origin = centered
@@ -164,10 +165,20 @@ def test_counterterms_jit_match_interpreter(centered, smooth, complex_distance):
     ctx.set_external_momenta(1, 3, 8)
     expressions = ib.components()
     slow = WrappedEvaluator(expressions, ib.get_args(), jit=False)
-    fast = WrappedEvaluator(expressions, ib.get_args())
+    combined = WrappedEvaluator(ib.combined_result(), ib.get_args(), jit=jit)
     args = ctx.get_args() + [
         np.array([[0.2, 0.3, 0.4], [0.4, -0.7, 1.2], [0.1, 0.3, -1.5]])
     ]
     expected = slow.evaluate(args)
     assert np.isfinite(expected).all()
-    np.testing.assert_allclose(fast.evaluate(args), expected, rtol=1e-10, atol=1e-14)
+    np.testing.assert_allclose(
+        combined.evaluate(args),
+        expected @ np.array([ctx.a, -ctx.b, ctx.c]),
+        rtol=1e-10,
+        atol=1e-14,
+    )
+    if jit:
+        fast = WrappedEvaluator(expressions, ib.get_args(), jit=True)
+        np.testing.assert_allclose(
+            fast.evaluate(args), expected, rtol=1e-10, atol=1e-14
+        )

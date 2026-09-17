@@ -330,8 +330,14 @@ if __name__ == "__main__":
     t_0 = time.time()
     sols = homotopy_system.solve_system(settings)
     unique = deduplicate_solutions(sols)
+    # Squaring introduces other square-root branches. Only retain solutions of
+    # the original principal-branch equation, not just its polynomial lift.
+    physical = [s for s in unique if abs(check_sqrt_system(s[-1])) < 1e-6]
 
-    print(f"Done in {time.time() - t_0:.2f}s. Found {len(unique)} solutions.")
+    print(
+        f"Done in {time.time() - t_0:.2f}s. Found {len(unique)} polynomial solutions; "
+        f"{len(physical)} satisfy the original square-root equation."
+    )
     names = [str(v) for v in homotopy_system.vars_list]
 
-    print_all_solutions_latex(unique, names)
+    print_all_solutions_latex(physical, names)

@@ -1,7 +1,7 @@
-# Modernization checkpoint — 2026-09-17 (second pause)
+# Modernization validation — 2026-09-17
 
-Paused at the user's request. **This is a work-in-progress checkpoint, not a
-numerically validated release.** Branch: `modernize-symbolica-marimo`.
+Implementation and representative numerical validation are complete on branch
+`modernize-symbolica-marimo`. This is not a rerun of all thesis scans.
 
 ## Requested scope and decisions
 
@@ -58,33 +58,40 @@ recoverable from Git history. The untracked comparison notebook's source is now
    editable triangler package were both installed successfully. The earlier
    editable package had been empty because its build raced the source migration;
    the bootstrap now explicitly reinstalls triangler. The rebuilt environment
-   still needs its first import/numerical validation; do not assume those pass.
+   now passes import and numerical validation (see below).
 6. Do not edit `bootstrap.sh` while it runs: Bash may read a changed file offset.
    This caused an incidental `all: command not found` after an otherwise successful
    earlier sync. The saved script has no such command.
 
-## Verified at pause
+## Final validation
 
 - Ruff lint and formatting pass for src/scripts/notebooks/tests.
 - `git diff --check` passes.
 - `marimo check --strict notebooks` passes outside the sandbox.
-- Eight migrated notebook default-startup tests pass (long runs remain gated).
+- All nine marimo app default-startup tests pass (long runs remain gated),
+  including the reactive explorer's compiled integrand and native reference.
 - The original `notebooks/thresh.py` study also executed completely through
   `app.run(defs={"run_study": SimpleNamespace(value=True)})` with the Agg backend.
   All four original configurations ran successfully; no figures were overwritten.
 - Python lockfile check passed.
 - The native bootstrap completed successfully on resume, including installation
   of the patched host and the editable project. No build remains running.
-- Added an above-threshold subtracted integral/reference regression and a finite-
-  difference check of the radial derivative. These tests have not run yet.
-- **Numerical tests have not passed yet.** The previous full test attempt failed
-  during collection due to the old host's JIT import failure and the initially
-  empty package install. The rebuilt fixes above still need runtime verification.
+- **29 tests passed, 4 skipped** in the rebuilt environment. Skips are exclusively
+  JIT-dependent checks because this machine prohibits executable heap memory.
+- Unsubtracted and above-threshold subtracted numerical integrals agree with
+  oneloopmaster within their tested Monte Carlo uncertainties. Analytic vacuum
+  C0, native symbolic coefficients, NumPy CFF values, radial roots and finite-
+  difference derivatives also pass.
+- Interpreter tests cover centered, Gaussian-sliver and complex-distance
+  counterterms, combined/component consistency and disabled singular terms.
+- The homotopy example runs; two solutions satisfy the original square-root
+  equation. Its report now excludes the other square-root branches introduced
+  by polynomial lifting. Regression tests cover this and unfinished paths.
 - Full thesis scans/animations have not been rerun.
 
-## Resume
+## Reproduction and remaining limitations
 
-1. **Start with the tests: the native rebuild is complete.** All downloaded
+1. **The native rebuild is complete.** All downloaded
    trees and build artifacts remain in `.deps/`. Use `bash scripts/bootstrap.sh`
    only if setup needs to be recreated. If uv reuses a stale host wheel after
    changing native sources, explicitly rebuild with
@@ -92,15 +99,11 @@ recoverable from Git history. The untracked comparison notebook's source is now
 2. Run `.venv/bin/python -m pytest -q` outside the sandbox. Symbolica's restricted
    license-instance check failed inside the sandbox; do not run Symbolica tests
    concurrently. Do not change machine security or licensing settings.
-3. Resolve numerical/API failures, especially FunctionDefinition evaluation,
-   lazy conditional handling of disabled singular counterterms, radial roots,
-   analytic vacuum C0, numerical/reference agreement, and the new explorer startup.
-   Check above-threshold counterterms in interpreter mode as well; current
-   interpreter/JIT comparison tests skip when JIT is unavailable.
-4. Validate at least a representative original study run and run the homotopy
-   example. Review the converted study-cell structure for further improvements.
-5. Rerun Ruff, marimo checks and lockfile checks, then update README/checkpoint
-   with actual numerical test results and any remaining limitations.
+3. Run the four skipped JIT checks on a machine that permits executable heap
+   memory before relying on JIT-specific behavior; do not weaken system security.
+4. Full thesis scans and animation exports remain optional, long-running
+   scientific reproduction work. Existing studies retain sequential, gated cells
+   to preserve their mutation order; the new explorer is reactive.
 
 The marimo asynchronous CLI checker stalled inside the sandbox; it completed
 outside it. Notebook default-startup tests worked inside the sandbox.
