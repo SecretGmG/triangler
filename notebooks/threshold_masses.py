@@ -14,11 +14,11 @@ def _():
 @app.cell
 def _(mo):
     mo.md("""
-    # Threshold masses
+    # Scanning across mass thresholds
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    Compare global and per-sample threshold checks, variable subtraction and the unsubtracted integrand over a mass scan.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -41,12 +41,10 @@ def _(mo, run_study):
     image_dir.mkdir(parents=True, exist_ok=True)
     (image_dir / "threshold_masses").mkdir(parents=True, exist_ok=True)
 
-    # Study section 2
     import numpy as np
     from matplotlib import pyplot as plt
     from tqdm.auto import tqdm
 
-    # Study section 3
     from triangler.context import TriangleIntegrandContext, TriangleIntegrandEvaluator
     from triangler.integrand_builder import IntegrandBuilder
     from triangler.wrapped_eval import WrappedEvaluator
@@ -76,12 +74,10 @@ def _(mo, run_study):
         WrappedEvaluator(ib.combined_result(), ib.get_args(), "variable_smooth"), ctx
     )
 
-    # Study section 4
     from symbolica import RandomNumberGenerator
 
     rng = RandomNumberGenerator(0, 0)
 
-    # Study section 5
     from triangler.context import spherical
     from triangler.integrator import ComplexIntegrator
 
@@ -102,7 +98,6 @@ def _(mo, run_study):
             ref.append(ctx.get_reference())
         return np.array(ref)
 
-    # Study section 6
     from triangler.context import norm
 
     ctx.set_external_momenta(1, 3, 8)
@@ -135,14 +130,13 @@ def _(mo, run_study):
         ctx.c,
     )
     plt.savefig(f"{image_dir}/threshold_masses/subtraction_of_imag_e_surf.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 7
     from symbolica import RandomNumberGenerator
 
     rng = RandomNumberGenerator(0, 0)
 
-    # Study section 8
     sample_masses = np.linspace(0.2, 2, 21)
     ref_masses = np.linspace(0.2, 2, 200)
 
@@ -161,7 +155,6 @@ def _(mo, run_study):
 
     ref = reference_over_masses(ref_masses)
 
-    # Study section 9
     from triangler.plot_util import plot_complex_integration_with_ref
 
     ref = reference_over_masses(ref_masses)
@@ -176,7 +169,8 @@ def _(mo, run_study):
         ax.axvline(threshold_masses[2], ls="--", c="black")
         ax.legend()
     plt.savefig(f"{image_dir}/threshold_masses/global_check.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     fig = plot_complex_integration_with_ref(
         per_sample_check, ref_same_x, sample_masses, ref, ref_masses
@@ -187,7 +181,8 @@ def _(mo, run_study):
         ax.axvline(threshold_masses[2], ls="--", c="black")
         ax.legend()
     plt.savefig(f"{image_dir}/threshold_masses/per_sample_check.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
     if complex_dist is not None:
         fig = plot_complex_integration_with_ref(
             complex_dist_res, ref_same_x, sample_masses, ref, ref_masses
@@ -201,7 +196,8 @@ def _(mo, run_study):
             ax.legend()
         fig.get_axes()[-1].set_xlabel("m [GeV]")
         plt.savefig(f"{image_dir}/threshold_masses/variable.png", dpi=300)
-        plt.show()
+        mo.output.append(plt.gcf())
+        plt.close()
 
     fig = plot_complex_integration_with_ref(
         unsubtracted_res, ref_same_x, sample_masses, ref, ref_masses
@@ -213,9 +209,9 @@ def _(mo, run_study):
         ax.legend()
     fig.get_axes()[-1].set_xlabel("m [GeV]")
     plt.savefig(f"{image_dir}/threshold_masses/unsubtracted.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 10
     plt.scatter(
         sample_masses,
         [r.rsd() for r in unsubtracted_res],
@@ -253,9 +249,9 @@ def _(mo, run_study):
     plt.tight_layout()
 
     plt.savefig(f"{image_dir}/threshold_masses/rsd.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 11
     c = np.sqrt(2)
     d = 2e-4
 
@@ -276,7 +272,6 @@ def _(mo, run_study):
 
     ref = reference_over_masses(ref_masses)
 
-    # Study section 12
     from triangler.plot_util import plot_complex_integration_with_ref
 
     ref = reference_over_masses(ref_masses)
@@ -289,7 +284,8 @@ def _(mo, run_study):
         ax.axvline(threshold_masses[2], ls="--", c="black", label="threshold mass")
         ax.legend()
     plt.savefig(f"{image_dir}/threshold_masses/global_check_zoomed.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     fig = plot_complex_integration_with_ref(
         per_sample_check, ref_same_x, sample_masses, ref, ref_masses
@@ -298,7 +294,8 @@ def _(mo, run_study):
         ax.axvline(threshold_masses[2], ls="--", c="black", label="threshold mass")
         ax.legend()
     plt.savefig(f"{image_dir}/threshold_masses/per_sample_check_zoomed.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     if complex_dist is not None:
         fig = plot_complex_integration_with_ref(
@@ -308,7 +305,8 @@ def _(mo, run_study):
             ax.axvline(threshold_masses[2], ls="--", c="black", label="threshold mass")
             ax.legend()
         plt.savefig(f"{image_dir}/threshold_masses/variable_zoomed.png", dpi=300)
-        plt.show()
+        mo.output.append(plt.gcf())
+        plt.close()
 
     fig = plot_complex_integration_with_ref(
         unsubtracted_res, ref_same_x, sample_masses, ref, ref_masses
@@ -319,9 +317,9 @@ def _(mo, run_study):
     fig.get_axes()[-1].set_xlabel("m")
     plt.savefig(f"{image_dir}/threshold_masses/unsubtracted_zoomed.png", dpi=300)
     plt.xlabel("m [GeV]")
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 13
     plt.scatter(
         sample_masses,
         [r.rsd() for r in unsubtracted_res],
@@ -356,7 +354,8 @@ def _(mo, run_study):
     plt.tight_layout()
 
     plt.savefig(f"{image_dir}/threshold_masses/rsd_zoomed.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
     return
 
 

@@ -14,11 +14,11 @@ def _():
 @app.cell
 def _(mo):
     mo.md("""
-    # Gl comp
+    # Subtraction comparison
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    Compare subtraction and integration choices in the original comparison study, including numerical estimates and analytic references.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -41,11 +41,9 @@ def _(mo, run_study):
     image_dir.mkdir(parents=True, exist_ok=True)
     (image_dir / "gl_comp").mkdir(parents=True, exist_ok=True)
 
-    # Study section 2
     import numpy as np
     from matplotlib import pyplot as plt
 
-    # Study section 3
     from triangler.context import TriangleIntegrandContext, TriangleIntegrandEvaluator
     from triangler.integrand_builder import IntegrandBuilder
     from triangler.wrapped_eval import WrappedEvaluator
@@ -60,7 +58,6 @@ def _(mo, run_study):
         WrappedEvaluator(ib.combined_result(), ib.get_args(), "gl_comp"), ctx
     )
 
-    # Study section 4
     ctx.set_external_momenta(16, 16, 100)
     print(ctx.p1, ctx.p2)
 
@@ -70,17 +67,15 @@ def _(mo, run_study):
     ctx.subtraction_width = 10
     ctx.mask_width = 10
 
-    # Study section 5
     evaluator.plot_threshold_subtraction((-30, 30), (-30, 30), 2, 0)
     plt.savefig(f"{image_dir}/gl_comp/variable_subtraction.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 6
     from symbolica import RandomNumberGenerator
 
     rng = RandomNumberGenerator(0, 0)
 
-    # Study section 7
     from triangler.context import spherical
     from triangler.integrator import ComplexIntegrator
 
@@ -90,7 +85,6 @@ def _(mo, run_study):
     print(ci.integrate(evaluator.eval, spherical, 50, 2_000, rng))
     print(f"OneLOop result = {ctx.get_reference()}")
 
-    # Study section 8
     momentum = np.array([-4.270233167322303, 1.3874828635700442, -1.9595917942265426])
 
     ctx.only_unsubtracted()
@@ -98,11 +92,9 @@ def _(mo, run_study):
     ctx.only_counterterm()
     print(evaluator.eval(momentum))
 
-    # Study section 9
     ratio = 2.3455866796767623e-7 / (0e0 + 1.0185942519620534e-7j)
     print(ratio)
 
-    # Study section 10
     for mass in [
         0.5,
         1,

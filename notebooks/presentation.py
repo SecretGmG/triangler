@@ -14,11 +14,11 @@ def _():
 @app.cell
 def _(mo):
     mo.md("""
-    # Presentation
+    # From loop integrals to threshold subtraction
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    Walk through the thesis derivation, threshold geometry, counterterms and animations. This is the broadest tour of the method; rendering all animations can take several minutes.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -40,7 +40,6 @@ def _(mo, run_study):
     image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
     image_dir.mkdir(parents=True, exist_ok=True)
 
-    # Study section 1
     import matplotlib.pyplot as plt
     import numpy as np
     import pyvista as pv
@@ -64,7 +63,6 @@ def _(mo, run_study):
         mo.md("## Let us understand the geometry of $\\eta_{ij}^{++}$ better")
     )
 
-    # Study section 5
     def e_surf(k, q, m1, m2):
         return (
             np.sqrt(np.sum((k - q[1:]) ** 2, axis=-1) + m1**2)
@@ -72,7 +70,6 @@ def _(mo, run_study):
             - 2 * q[0]
         )
 
-    # Study section 6
     res = 100
     x = y = z = np.linspace(-1.2, 1.2, res)
 
@@ -108,7 +105,6 @@ def _(mo, run_study):
         )
     )
 
-    # Study section 8
     def plot_complex_plane(xs, ys, ax=None):
         """Plot a complex→complex function using HSV color encoding for phase and magnitude.
         xs is a 2D grid (from np.meshgrid) of complex-plane x-values, ys is the complex output.
@@ -163,7 +159,6 @@ def _(mo, run_study):
         plt.plot(xs, ys.real, label="re")
         plt.plot(xs, ys.imag, label="im")
 
-    # Study section 9
     ## ~ 7 second runtime
 
     x = np.linspace(-2, 2, 300)

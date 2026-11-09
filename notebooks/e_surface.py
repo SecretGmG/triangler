@@ -14,11 +14,11 @@ def _():
 @app.cell
 def _(mo):
     mo.md("""
-    # E surface
+    # Threshold geometry in 3D
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    Render the ellipsoidal E-surface and its major axis. This is a quick geometric introduction to the surfaces where the integrand becomes sharply peaked.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -40,15 +40,11 @@ def _(mo, run_study):
     image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
     image_dir.mkdir(parents=True, exist_ok=True)
 
-    # Study section 1
-
-    # Study section 2
     import numpy as np
     import pyvista as pv
 
     from triangler.plot_util import get_contour
 
-    # Study section 3
     def e_surf(m1, m2, q, k):
         return (
             np.sqrt(np.sum((k - q[1:]) ** 2, axis=-1) + m1**2)
@@ -56,7 +52,6 @@ def _(mo, run_study):
             + 2 * q[0]
         )
 
-    # Study section 4
     m = 1
     q = np.array([-2, 0, 0, -1])
     plotter = pv.Plotter(off_screen=True)

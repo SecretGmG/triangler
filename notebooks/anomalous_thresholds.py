@@ -16,9 +16,9 @@ def _(mo):
     mo.md("""
     # Anomalous thresholds
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    Scan challenging kinematics near anomalous thresholds and compare numerical integrals with the integrated OneLOop reference.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -39,8 +39,8 @@ def _(mo, run_study):
 
     image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
     image_dir.mkdir(parents=True, exist_ok=True)
+    (image_dir / "anomalous").mkdir(parents=True, exist_ok=True)
 
-    # Study section 2
     import matplotlib.pyplot as plt
     import numpy as np
 
@@ -60,7 +60,6 @@ def _(mo, run_study):
 
     rng = sb.RandomNumberGenerator(42, 0)
 
-    # Study section 3
     ctx = TriangleIntegrandContext()
 
     ib = IntegrandBuilder()
@@ -85,7 +84,6 @@ def _(mo, run_study):
         WrappedEvaluator(ib.e_surf(0, 2, ib.k), ib.get_args(), "e_13"), ctx
     )
 
-    # Study section 4
     IMAG = 0
 
     def set_anomalous_configuration(p2):
@@ -96,7 +94,6 @@ def _(mo, run_study):
         ctx.masses = [top_mass, bottom_mass, top_mass]  # type : ignore
         ctx.set_external_momenta(p12, p2**2, s)
 
-    # Study section 5
     finder = ThresholdFinder(ctx, (0, 1), (0, 2), 0, 1)
     AT: float = 0
     AT = finder.find_threshold(set_anomalous_configuration, 190, 210)  # type: ignore
@@ -108,7 +105,6 @@ def _(mo, run_study):
     ctx.origin = np.array([0, 0, 0, ORIGIN])
     set_anomalous_configuration(AT - 0.1)
 
-    # Study section 6
     def integrate_over_p2(p2s, triangle, epochs=50, iters=1000):
         results = []
         real_err = []
@@ -138,12 +134,10 @@ def _(mo, run_study):
 
         return np.array(ref)
 
-    # Study section 7
     full_integrand.plot_threshold_subtraction(
         (-100, 100), (-100, 100), x_axis=2, clip=99
     )
 
-    # Study section 8
     sample_p2 = np.linspace(170, 210, 20)
     reference_p2 = np.linspace(170, 210, 200)
 
@@ -152,7 +146,6 @@ def _(mo, run_study):
 
     ref = reference_over_p2(reference_p2)  # type: ignore
 
-    # Study section 9
     plt.plot(reference_p2, ref.real, label="Re(reference)", alpha=0.6)  # type: ignore
     plt.plot(reference_p2, ref.imag, label="Im(reference)", alpha=0.6)  # type: ignore
     plt.errorbar(
@@ -175,9 +168,9 @@ def _(mo, run_study):
     plt.grid(True)
     plt.legend()
     plt.savefig(f"{image_dir}/anomalous/integrated_imag{IMAG:.1f}.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 10
     d = 4
     sample_p2 = np.linspace(AT - d, AT + d, 21)
     reference_p2 = np.linspace(AT - d, AT + d, 201)
@@ -187,7 +180,6 @@ def _(mo, run_study):
 
     ref = reference_over_p2(reference_p2)
 
-    # Study section 11
     plt.plot(reference_p2, ref.real, label="Re(reference)", alpha=0.6)  # type: ignore
     plt.plot(reference_p2, ref.imag, label="Im(reference)", alpha=0.6)  # type: ignore
     plt.errorbar(
@@ -211,7 +203,8 @@ def _(mo, run_study):
     plt.xlabel("$\\sqrt{p_2^2}$ [GeV]")
     plt.savefig(f"{image_dir}/anomalous/integrated_zoomed.png", dpi=300)
     plt.xticks(rotation=45)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
     return
 
 

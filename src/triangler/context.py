@@ -167,7 +167,7 @@ class TriangleIntegrandContext:
 
     def get_reference(self) -> complex:
         """
-        Return the finite oneloopmaster C0 coefficient in this project's normalization.
+        Return the finite Symbolica Community OneLOop C0 coefficient in this project's normalization.
         """
         from .reference import triangle_reference
 

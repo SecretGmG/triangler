@@ -14,11 +14,11 @@ def _():
 @app.cell
 def _(mo):
     mo.md("""
-    # Newton method
+    # Finding threshold roots
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    Explore radial threshold roots and Newton iteration in the complex plane. The full study exports a sequence of figures for an animation.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -41,11 +41,9 @@ def _(mo, run_study):
     image_dir.mkdir(parents=True, exist_ok=True)
     (image_dir / "newton").mkdir(parents=True, exist_ok=True)
 
-    # Study section 2
     import matplotlib.pyplot as plt
     import numpy as np
 
-    # Study section 3
     def newton_fractal(
         func,
         dfunc,
@@ -110,7 +108,6 @@ def _(mo, run_study):
         root_index = root_index_flat.reshape(z.shape)
         return roots, root_index, iters
 
-    # Study section 4
     def e_surf(k_hats, qs, ms, Q, k):
         k = np.expand_dims(k, axis=-1)
         return (
@@ -129,7 +126,6 @@ def _(mo, run_study):
             for q, m, k_hat in zip(qs, ms, k_hats)
         )
 
-    # Study section 5
     from matplotlib.colors import hsv_to_rgb
 
     def make_image(k_hat, qs, ms, Q, xlim, ylim, res, fig=None):
@@ -177,7 +173,6 @@ def _(mo, run_study):
         ax[1].set_ylabel("Im")
         fig.tight_layout()
 
-    # Study section 6
     def make_image_data(k_hat, qs, ms, Q, xlim, ylim, res, max_iter):
         roots, root_index, iters = newton_fractal(
             lambda k: e_surf(k_hat, qs, ms, Q, k),
@@ -209,7 +204,6 @@ def _(mo, run_study):
         img = hsv_to_rgb(hsv)
         return root_index, roots, img
 
-    # Study section 7
     RES = 300
     N = 10
     xlim = (-N * 1.5, N * 2.5)
@@ -220,7 +214,6 @@ def _(mo, run_study):
 
     Qs = np.linspace(-40, -20, 21)
 
-    # Study section 8
     fig, axs = plt.subplots(1, 2, figsize=(10, 5))
 
     root_index0, roots0, img0 = make_image_data(
@@ -239,7 +232,6 @@ def _(mo, run_study):
     title = fig.suptitle(f"Q = {Qs[0]:.2f}")
     fig.tight_layout()
 
-    # Study section 9
     def update(i):
         root_index, roots, img = make_image_data(
             k_hat, qs, ms, Qs[i], xlim, ylim, RES, 20
@@ -253,7 +245,6 @@ def _(mo, run_study):
         fig.savefig(f"{image_dir}/newton/{i:03d}.png", dpi=300)
         return im_roots, scat, im_img, title
 
-    # Study section 10
     from matplotlib.animation import FuncAnimation
 
     # takes ~13 min.

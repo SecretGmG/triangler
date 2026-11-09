@@ -14,11 +14,11 @@ def _():
 @app.cell
 def _(mo):
     mo.md("""
-    # Small width
+    # Approaching zero width
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    Compare centered, uncentered and variable subtraction as the imaginary part of the mass becomes small. The study plots integrands, numerical integrals and Monte Carlo uncertainties.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -41,12 +41,10 @@ def _(mo, run_study):
     image_dir.mkdir(parents=True, exist_ok=True)
     (image_dir / "small_width").mkdir(parents=True, exist_ok=True)
 
-    # Study section 2
     import numpy as np
     from matplotlib import pyplot as plt
     from tqdm.auto import tqdm
 
-    # Study section 3
     from triangler.context import TriangleIntegrandContext, TriangleIntegrandEvaluator
     from triangler.integrand_builder import IntegrandBuilder
     from triangler.wrapped_eval import WrappedEvaluator
@@ -93,7 +91,6 @@ def _(mo, run_study):
 
     mo.output.append(mo.md("# plot the integrand and threshold subtraction"))
 
-    # Study section 5
     ctx.set_external_momenta(1, 3, 8)
 
     mass = 0.4 * (1 - 0.01j)
@@ -103,24 +100,25 @@ def _(mo, run_study):
     ctx.mask_width = 2.5
     centered.plot_threshold_subtraction((-3, 3), (-3, 3), 2, 0)
     plt.savefig(f"{image_dir}/small_width/centered_subtraction.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     ctx.subtraction_width = 1
     ctx.mask_width = 1
     uncentered.plot_threshold_subtraction((-3, 3), (-3, 3), 2, 0)
     plt.savefig(f"{image_dir}/small_width/uncentered_subtraction.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     variable.plot_threshold_subtraction((-3, 3), (-3, 3), 2, 0)
     plt.savefig(f"{image_dir}/small_width/variable_subtraction.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 6
     from symbolica import RandomNumberGenerator
 
     rng = RandomNumberGenerator(0, 0)
 
-    # Study section 7
     from triangler.context import spherical
     from triangler.integrator import ComplexIntegrator
 
@@ -141,7 +139,6 @@ def _(mo, run_study):
             ref.append(ctx.get_reference())
         return np.array(ref)
 
-    # Study section 8
     mass = 0.4
     sample_gammas = 0.1 * 0.0001 ** np.linspace(0, 1, 21)
     sample_masses = mass * (1 - 1j * sample_gammas)
@@ -166,7 +163,6 @@ def _(mo, run_study):
     ref = reference_over_masses(ref_masses)
     ref_same_x = reference_over_masses(sample_masses)
 
-    # Study section 9
     from triangler.plot_util import plot_complex_integration_with_ref
 
     fig = plot_complex_integration_with_ref(
@@ -176,7 +172,8 @@ def _(mo, run_study):
     fig.get_axes()[-1].set_xlabel("$\\gamma$")
     plt.gca().invert_xaxis()
     plt.savefig(f"{image_dir}/small_width/integration_centered.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     fig = plot_complex_integration_with_ref(
         uncentered_res, ref_same_x, sample_gammas, ref, ref_gammas
@@ -185,7 +182,8 @@ def _(mo, run_study):
     fig.get_axes()[-1].set_xlabel("$\\gamma$")
     plt.gca().invert_xaxis()
     plt.savefig(f"{image_dir}/small_width/integration_uncentered.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     fig = plot_complex_integration_with_ref(
         variable_res, ref_same_x, sample_gammas, ref, ref_gammas
@@ -194,7 +192,8 @@ def _(mo, run_study):
     fig.get_axes()[-1].set_xlabel("$\\gamma$")
     plt.gca().invert_xaxis()
     plt.savefig(f"{image_dir}/small_width/integration_variable.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
     fig = plot_complex_integration_with_ref(
         unsubtracted_res, ref_same_x, sample_gammas, ref, ref_gammas
@@ -203,9 +202,9 @@ def _(mo, run_study):
     fig.get_axes()[-1].set_xlabel("$\\gamma$")
     plt.gca().invert_xaxis()
     plt.savefig(f"{image_dir}/small_width/integration_unsubtracted.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
 
-    # Study section 10
     plt.scatter(
         sample_gammas,
         [r.rsd() for r in unsubtracted_res],
@@ -228,7 +227,8 @@ def _(mo, run_study):
     plt.legend()
     plt.tight_layout()
     plt.savefig(f"{image_dir}/small_width/rsd.png", dpi=300)
-    plt.show()
+    mo.output.append(plt.gcf())
+    plt.close()
     return
 
 

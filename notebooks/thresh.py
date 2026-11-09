@@ -14,11 +14,11 @@ def _():
 @app.cell
 def _(mo):
     mo.md("""
-    # Thresh
+    # Threshold subtraction in one dimension
 
-    Run the study explicitly. Monte Carlo scans and animations can take several
-    minutes. Settings and calculations below execute together so mutable contexts,
-    random generators, and plotting state cannot run out of order.
+    See how radial poles are located and canceled by local counterterms in four configurations. Start here for a quick illustration before running the longer scans.
+
+    Press **Run study** to execute the calculations. Settings are editable below.
     """)
     return
 
@@ -42,7 +42,6 @@ def _(mo, run_study):
         image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
         image_dir.mkdir(parents=True, exist_ok=True)
 
-        # Study section 1
         import matplotlib.pyplot as plt
         import numpy as np
 
@@ -52,7 +51,6 @@ def _(mo, run_study):
             )
         )
 
-        # Study section 3
         qs = None
         qt = None
         m = None
@@ -96,7 +94,6 @@ def _(mo, run_study):
             )
         )
 
-        # Study section 6
         def plot_counterterm(i, j, xs, rad):
             reparameterize(i, j)
             elipt_ = elipt(xs, i, j)
@@ -138,9 +135,9 @@ def _(mo, run_study):
             plt.plot(xs, sum_.imag, label="im")
 
             plt.legend()
-            plt.show()
+            mo.output.append(plt.gcf())
+            plt.close()
 
-        # Study section 7
         qs = np.array([-1, 2, 0]) + 0j
         qt = np.array([-0, 4, 0]) + 0j
         m = 1

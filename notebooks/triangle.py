@@ -36,8 +36,8 @@ def _():
 def _(mo):
     mo.md(r"""
     # Complex triangle
-    Explore the CFF integrand and threshold subtraction using Symbolica 3 development
-    evaluators. The reference is the native oneloopmaster C0 in the same kernel.
+    Explore the CFF integrand and threshold subtraction using Symbolica 3
+    evaluators. The reference comes from Symbolica Community’s integrated OneLOop C0.
 
     The external invariants are $p_1^2=1$, $p_2^2=3$, $(p_1+p_2)^2=8$.
     """)
@@ -102,7 +102,7 @@ def _(np, plt, triangle):
 @app.cell
 def _(mo, triangle):
     reference = triangle.context.get_reference()
-    mo.md(f"oneloopmaster reference: **{reference:.8g}**")
+    mo.md(f"Symbolica Community OneLOop reference: **{reference:.8g}**")
     return (reference,)
 
 

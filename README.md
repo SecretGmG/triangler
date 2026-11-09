@@ -7,55 +7,44 @@ integration of loop integrals*.
 
 ## Setup
 
-Requires Python 3.12+, uv, a Rust toolchain supporting edition 2024, a C/C++
-compiler and the usual native build tools for GMP/MPFR. From the repository root:
+Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/). Install the published
+Symbolica 3 wheel and all notebook dependencies:
 
 ```sh
 bash scripts/bootstrap.sh
 uv run marimo edit notebooks/triangle.py
 ```
 
-The bootstrap downloads pinned dependencies into ignored `.deps/`, applies
-oneloopmaster's upstream development patches, and builds **one shared
-Symbolica/oneloopmaster Python kernel**. First compilation takes several minutes.
-Subsequent `uv sync --all-extras` calls reuse the build.
-Python dependencies are locked in `uv.lock`; `native/Cargo.lock` fixes the host's
-Rust dependencies, and the build enforces `--locked`.
+For a minimal installation without optional 3D visualization, use `uv sync`.
+Python dependencies, including Symbolica, are locked in `uv.lock`. No separate
+OneLOop checkout, Rust toolchain or local native build is required. The bootstrap
+also removes the retired `oneloop-symbolica-host` distribution when upgrading an
+existing environment, because it conflicts with the official Symbolica package.
+Symbolica's normal licensing requirements apply.
 
-The small local `native/oneloop-lazy-jit.patch` delays upstream's manual SymJIT
-cache initialization until that backend is requested. This permits native C0
-evaluation on machines that prohibit executable JIT memory, without changing
-integral formulas. Triangler probes JIT availability and uses Symbolica's
-optimized interpreter when it is unavailable. `WrappedEvaluator(..., jit=False)`
-also selects that mode explicitly; `jit=True` requires executable memory.
-
-This uses the **Symbolica 3 development line**, not the PyPI Symbolica 2.2 wheel.
-The pinned development checkout still reports an internal package version of
-2.2.0. Revisions, rather than that version label, identify this environment:
-
-| Component | Pinned source |
-| --- | --- |
-| oneloopmaster | `5c7fd5d865601689bcd4644ad46a4736e8ba1ecd` |
-| Symbolica development | `fb845d34bda8ccf1fedef6544d3aa46dc24944e3` + oneloopmaster's patch |
-| SymJIT | 2.24.1 release archive + oneloopmaster's patch |
-
-Do not install a separate `symbolica` or `symbolica-community` wheel into this
-environment: the `oneloop-symbolica-host` distribution owns `symbolica.core`.
-The bootstrap removes the old `symbolica` distribution when upgrading an
-existing environment. Symbolica's normal licensing requirements apply.
-
-Upstream build details: [Python host](https://github.com/alphal00p/oneloopmaster/tree/5c7fd5d865601689bcd4644ad46a4736e8ba1ecd/python),
-[dependency patches](https://github.com/alphal00p/oneloopmaster/blob/5c7fd5d865601689bcd4644ad46a4736e8ba1ecd/patches/README.md).
+Triangler uses Symbolica's optimized interpreter when executable JIT memory is
+unavailable. `WrappedEvaluator(..., jit=False)` selects that mode explicitly;
+`jit=True` requires executable memory.
 
 ## Notebooks
 
 All notebooks are plain Python marimo apps; Jupyter is no longer required.
 
-- `triangle.py`: interactive mass/width controls, integrand plot and integration.
-- `small_width.py`, `threshold_masses.py`, `anomalous_thresholds.py`: original numerical scans.
-- `gl_comp.py`: comparison study, including the previously local notebook.
-- `e_surface.py`, `newton_method.py`, `thresh.py`: geometry and root studies.
-- `presentation.py`: thesis explanations and animations.
+Suggested tour:
+
+| Notebook | What to explore |
+| --- | --- |
+| `triangle.py` | Start here: reactive mass/width controls, integrand plot and numerical/reference comparison. |
+| `thresh.py` | Quick one-dimensional examples of poles and local counterterm subtraction. |
+| `e_surface.py` | The three-dimensional geometry of a threshold surface. |
+| `small_width.py` | How subtraction performs as the imaginary mass approaches zero. |
+| `threshold_masses.py` | Mass scans and threshold-check strategies. |
+| `anomalous_thresholds.py` | More challenging threshold kinematics. |
+| `gl_comp.py` | Comparison of subtraction and integration choices. |
+| `newton_method.py` | Root finding in the complex plane and animation frames. |
+| `presentation.py` | Full thesis walkthrough with derivations and animations. |
+
+Browse all notebooks with `uv run marimo edit notebooks`.
 
 Open any with `uv run marimo edit notebooks/<name>.py`. Original studies have a
 **Run study** button: their stateful calculations run in sequence within one
@@ -110,19 +99,14 @@ and `rsd()`.
 
 ## Reference integrals
 
-`triangler.reference` uses `symbolica.community.oneloop` from oneloopmaster.
+`triangler.reference` uses [`symbolica.community.hepkit.oneloop`](https://symbolica.io/docs/python_api/community/hepkit/oneloop/)
+from the published Symbolica package.
 Inputs are squared real invariants and squared complex masses with nonpositive
 imaginary parts. Coefficients are ordered finite, simple pole, double pole.
 The conversion to this project's normalization is `-1/(16*pi**2)`.
 A divergent reference raises an error instead of dropping its Laurent poles.
 `triangle_expressions()` exposes the analytic coefficients as native Symbolica
 expressions in the same kernel.
-
-oneloopmaster is a development implementation with documented coverage limits;
-it is not a claim of complete Fortran parity. Consult its
-[native audit](https://github.com/alphal00p/oneloopmaster/blob/5c7fd5d865601689bcd4644ad46a4736e8ba1ecd/NATIVE_RELEASE_AUDIT.md)
-when using exceptional kinematics. The old local `OneLOopBridge/` and
-`evaluators/` directories are unused; they are not tracked dependencies.
 
 ## Checks
 
@@ -139,15 +123,12 @@ CFF values against a NumPy formula, radial roots, VEGAS error estimates, analyti
 vacuum C0 values and a numerical integration/reference comparison.
 Run Symbolica checks sequentially when using a restricted license.
 
-Validated on the pinned shared kernel: **29 passed, 4 skipped**. The skips require
-executable JIT memory, unavailable on the validation machine; interpreter
-counterterm tests still run. All nine marimo apps start successfully, and both
-unsubtracted and above-threshold subtracted integrals agree with oneloopmaster
-within the tested Monte Carlo uncertainties. The homotopy example and original
-`thresh.py` study were executed; full thesis scans/animations were not rerun.
+The tests execute notebook defaults without starting the long scans or animation
+exports. Full study runs are opt-in through each notebook's **Run study** button.
+JIT-dependent tests skip on machines that prohibit executable memory.
 
 ## License and credits
 
-Project code: MIT. Symbolica has its own license. oneloopmaster is based on
+Project code: MIT. Symbolica has its own license. Symbolica Community OneLOop implements
 Andreas van Hameren's OneLOop algorithms; credit
 [OneLOop (2011)](https://doi.org/10.1016/j.cpc.2011.06.011) when using these results.
