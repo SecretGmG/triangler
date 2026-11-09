@@ -12,7 +12,7 @@ Symbolica 3 wheel and all notebook dependencies:
 
 ```sh
 bash scripts/bootstrap.sh
-uv run marimo edit notebooks/triangle.py
+bash scripts/notebooks.sh notebooks/triangle.py
 ```
 
 For a minimal installation without optional 3D visualization, use `uv sync`.
@@ -44,9 +44,14 @@ Suggested tour:
 | `newton_method.py` | Root finding in the complex plane and animation frames. |
 | `presentation.py` | Full thesis walkthrough with derivations and animations. |
 
-Browse all notebooks with `uv run marimo edit notebooks`.
+Browse all notebooks with `bash scripts/notebooks.sh`. The launcher releases
+a kernel 30 seconds after its browser tab disconnects, so closed notebooks do not retain a
+restricted Symbolica instance. With a restricted license, keep only one
+Symbolica notebook running at a time; close the previous tab before opening
+another, then allow 30 seconds for its kernel to stop. Brief disconnects and
+refreshes within that window preserve the session.
 
-Open any with `uv run marimo edit notebooks/<name>.py`. Original studies have a
+Open any with `bash scripts/notebooks.sh notebooks/<name>.py`. Original studies have a
 **Run study** button: their stateful calculations run in sequence within one
 cell. This preserves context mutations and random-number ordering. The new
 triangle explorer separates its controls and computations reactively.

@@ -138,6 +138,9 @@ def _(mo, run_study):
         (-100, 100), (-100, 100), x_axis=2, clip=99
     )
 
+    mo.output.append(plt.gcf())
+    plt.close()
+
     sample_p2 = np.linspace(170, 210, 20)
     reference_p2 = np.linspace(170, 210, 200)
 
