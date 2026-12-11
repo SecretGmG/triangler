@@ -11,16 +11,12 @@ Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/). Install the publishe
 Symbolica 3 wheel and all notebook dependencies:
 
 ```sh
-bash scripts/bootstrap.sh
 bash scripts/notebooks.sh notebooks/triangle.py
 ```
 
-For a minimal installation without optional 3D visualization, use `uv sync`.
-Python dependencies, including Symbolica, are locked in `uv.lock`. No separate
-OneLOop checkout, Rust toolchain or local native build is required. The bootstrap
-also removes the retired `oneloop-symbolica-host` distribution when upgrading an
-existing environment, because it conflicts with the official Symbolica package.
-Symbolica's normal licensing requirements apply.
+The launcher installs the dependencies from `uv.lock`, including the published
+Symbolica wheel with its integrated OneLOop implementation. Symbolica's normal
+licensing requirements apply.
 
 Triangler uses Symbolica's optimized interpreter when executable JIT memory is
 unavailable. `WrappedEvaluator(..., jit=False)` selects that mode explicitly;
@@ -59,32 +55,70 @@ Study settings remain editable in the Python source. Long scans and animation
 exports can take minutes. Figures are written to the repository's `images/`
 directory, independently of the working directory.
 
-The optional `visualization` extra supplies PyVista for the 3D studies and is
-installed by the bootstrap. For a minimal installation after bootstrapping, use
-`uv sync`; numerical integrations and matplotlib plots do not require PyVista.
+The notebook launcher installs the notebook and visualization extras. Install
+`triangler[plotting]` if you only need the package's Matplotlib helpers.
 
 ## Python API
 
-```python
-from triangler.context import TriangleIntegrandContext, TriangleIntegrandEvaluator, spherical
-from triangler.integrand_builder import IntegrandBuilder
-from triangler.integrator import ComplexIntegrator
-from triangler.wrapped_eval import WrappedEvaluator
+From a checkout, install the numerical package with `python -m pip install .`.
+It requires NumPy and Symbolica. For a Python 3.12+ project using uv, run
+`uv add /path/to/triangler`.
 
-context = TriangleIntegrandContext(masses=[2 - 0.1j] * 3)
-context.set_external_momenta(0.1, 0.2, 1.0)
-builder = IntegrandBuilder()
-evaluator = WrappedEvaluator(builder.unsubtracted(), builder.get_args())
-triangle = TriangleIntegrandEvaluator(evaluator, context)
-result = ComplexIntegrator(3).integrate(triangle.eval, spherical, 10, 3000)
-print(result)
-print(context.get_reference())
+```python
+from triangler import triangle_integrand
+
+integrand = triangle_integrand(
+    masses=[0.4 - 0.04j] * 3,
+    invariants=(1.0, 3.0, 8.0),
+)
+print(integrand([0.2, 0.3, 0.4]))
+print(integrand([[0.2, 0.3, 0.4], [0.4, -0.7, 1.2]]))
 ```
 
-`builder.combined_result()` includes subtraction and the smeared integrated
-counterterm. Builder options select centered/sliver regions, Gaussian/step
-masks, complex-distance bounds and per-sample threshold checks.
-`builder.components()` returns three expressions for joint evaluation.
+Supply three propagator masses before squaring and the squared invariants
+`(p1², p2², (p1 + p2)²)` for a valid center-of-momentum configuration. The
+input momenta are Cartesian spatial vectors with shape `(..., 3)`. The
+complex output has shape `(...,)` and represents the integrand with respect to
+`d³k`, so include the Jacobian when changing variables. The callable accepts
+momenta in the original loop routing even when you set a custom
+`counterterm_origin=(x, y, z)` for its radial directions.
+
+The default local subtraction window follows the real part of each radial
+pole `r_star`. The default `subtraction_width` is half the center-of-momentum
+energy, `sqrt((p1 + p2)²) / 2`. With `subtraction_mask="disk"`, the half-width is
+`sqrt(subtraction_width**2 - Im(r_star)**2)`. The window is empty when
+`abs(Im(r_star)) >= subtraction_width`. The analytic addback is smeared with a
+Gaussian in the radial coordinate, with standard deviation equal to
+`subtraction_width` by default.
+
+Use `counterterm_center="origin"` to center the radial window at
+`counterterm_origin`, and `subtraction_mask="interval"` to keep the full
+half-width at any pole imaginary part. Choose `integrated_mask="step"` for a
+step mask. Set `integrated_width` to override the Gaussian standard deviation
+or the step mask's half-width. Use `subtract=False` for the unsubtracted
+integrand and `jit=False` to select the optimized interpreter explicitly.
+
+Zero-width and massless propagators can be used for infrared-finite kinematics.
+At the single point `counterterm_origin`, the callable uses the unsubtracted
+value because the radial direction is undefined. Infrared-divergent kinematics
+require a separate treatment.
+
+The same callable works with the package's VEGAS integrator.
+
+```python
+from triangler.context import spherical
+from triangler.integrator import ComplexIntegrator
+
+result = ComplexIntegrator(3).integrate(integrand, spherical, 10, 3000)
+print(result)
+print(integrand.context.get_reference())
+```
+
+For explicit external four-momenta or custom symbolic expressions, use
+`TriangleIntegrandContext` and `TriangleIntegrandEvaluator` from
+`triangler.context`. `IntegrandBuilder` exposes centered and sliver regions,
+Gaussian and step masks, complex-distance bounds, and per-sample threshold
+checks. `builder.components()` returns the three expressions for joint evaluation.
 
 Expressions use native absolute values, conjugation and conditional branches.
 On-shell energies use a shared, non-inlined `FunctionDefinition`, so pole
@@ -116,10 +150,10 @@ expressions in the same kernel.
 ## Checks
 
 ```sh
-uv run pytest
+uv run --all-extras pytest
 uv run ruff check src scripts notebooks tests
 uv run ruff format --check src scripts notebooks tests
-uv run marimo check --strict notebooks
+uv run --all-extras marimo check --strict notebooks
 uv run python scripts/homotopy.py
 ```
 

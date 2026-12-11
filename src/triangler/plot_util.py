@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
+from numpy.typing import ArrayLike
 
 from .integrator import ComplexIntegrationResult
 
@@ -26,9 +27,10 @@ def plot_complex_plane(xs, ys, ax=None, cmap_factor=1):
     hue = (phase + np.pi) / (2 * np.pi)
     value = np.abs(np.where(valid_mask, ys, 0))
 
-    value = value / (value.max() + 1e-10)
-    value = np.log(cmap_factor * value + 1)
-    value = value / (value.max() + 1e-10)
+    value = value / (value.max() or 1.0)
+    if cmap_factor is not None:
+        value = np.log1p(cmap_factor * value)
+        value = value / (value.max() or 1.0)
 
     # HSV → RGB
     rgb = plt.cm.hsv(hue)  # type: ignore
@@ -54,12 +56,14 @@ def plot_complex_plane(xs, ys, ax=None, cmap_factor=1):
     )
 
 
-def plot_complex(xs, ys):
+def plot_complex(xs, ys, ax=None):
     """
     Plot a real -> complex function
     """
-    plt.plot(xs, ys.real, label="re")
-    plt.plot(xs, ys.imag, label="im")
+    if ax is None:
+        ax = plt.gca()
+    ax.plot(xs, ys.real, label="re")
+    ax.plot(xs, ys.imag, label="im")
 
 
 def get_contour(x_lim, y_lim, z_lim, f, res=100):
@@ -84,18 +88,17 @@ def get_contour(x_lim, y_lim, z_lim, f, res=100):
 
 def plot_complex_integration_with_ref(
     res: list[ComplexIntegrationResult],
-    ref_same_x: np.typing.ArrayLike,
+    ref_same_x: ArrayLike,
     x_values,
-    ref: np.typing.ArrayLike,
+    ref: ArrayLike,
     ref_x_values,
 ):
     """
     Plots the real and imaginary parts of a complex integration result on a single plot
     """
-    real_avg = np.array([r.real_avg for r in res])
-    real_err = np.array([r.real_err for r in res])
-    imag_avg = np.array([r.imag_avg for r in res])
-    imag_err = np.array([r.imag_err for r in res])
+    reference = np.asarray(ref)
+    reference_at_samples = np.asarray(ref_same_x)
+    values = np.array([r.complex_result() for r in res])
 
     fig, axs = plt.subplots(
         4,
@@ -106,39 +109,49 @@ def plot_complex_integration_with_ref(
         height_ratios=[2, 1, 2, 1],
     )
 
-    #### Real part ####
-    axs[0].plot(ref_x_values, ref.real, label="Reference", c="k")  # type: ignore
-    axs[0].errorbar(x_values, real_avg, real_err, fmt="o", capsize=3, label="Numerical")
-    axs[0].set_ylabel("Re(value)")
-    axs[0].legend()
-
-    axs[1].errorbar(
-        x_values,
-        100 * (real_avg - ref_same_x.real) / (ref_same_x.real + 1e-10),  # type: ignore
-        100 * real_err / np.abs(ref_same_x.real + 1e-10),  # type: ignore
-        fmt="o",
-        capsize=3,
-        label="Deviation",
+    components = (
+        (
+            "Re",
+            values.real,
+            [r.real_err for r in res],
+            reference.real,
+            reference_at_samples.real,
+        ),
+        (
+            "Im",
+            values.imag,
+            [r.imag_err for r in res],
+            reference.imag,
+            reference_at_samples.imag,
+        ),
     )
-    axs[1].axhline(0, ls="--", c="black")
-    axs[1].set_ylabel("Re(Deviation) [%]")
+    for (value_ax, error_ax), (part, avg, err, exact, exact_at_samples) in zip(
+        axs.reshape(2, 2), components, strict=True
+    ):
+        value_ax.plot(ref_x_values, exact, label="Reference", c="k")
+        value_ax.errorbar(x_values, avg, err, fmt="o", capsize=3, label="Numerical")
+        value_ax.set_ylabel(f"{part}(value)")
+        value_ax.legend()
 
-    #### Imaginary part ###
-    axs[2].plot(ref_x_values, ref.imag, label="Reference", c="k")  # type: ignore
-    axs[2].errorbar(x_values, imag_avg, imag_err, fmt="o", capsize=3, label="Numerical")
-    axs[2].set_ylabel("Im(value)")
-    axs[2].legend()
-
-    axs[3].errorbar(
-        x_values,
-        100 * (imag_avg - ref_same_x.imag) / (ref_same_x.imag + 1e-10),  # type: ignore
-        100 * imag_err / np.abs(ref_same_x.imag + 1e-10),  # type: ignore
-        fmt="o",
-        capsize=3,
-        label="Deviation",
-    )
-    axs[3].axhline(0, ls="--", c="black")
-    axs[3].set_ylabel("Im(Deviation) [%]")
+        # Percent deviations are undefined where the reference component vanishes.
+        nonzero = exact_at_samples != 0
+        relative = np.full(avg.shape, np.nan)
+        np.divide(
+            100 * (avg - exact_at_samples),
+            exact_at_samples,
+            out=relative,
+            where=nonzero,
+        )
+        relative_err = np.full(avg.shape, np.nan)
+        np.divide(
+            100 * np.asarray(err),
+            np.abs(exact_at_samples),
+            out=relative_err,
+            where=nonzero,
+        )
+        error_ax.errorbar(x_values, relative, relative_err, fmt="o", capsize=3)
+        error_ax.axhline(0, ls="--", c="black")
+        error_ax.set_ylabel(f"{part}(Deviation) [%]")
     for ax in axs:
         ax.label_outer()
     fig.subplots_adjust(hspace=0)

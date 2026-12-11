@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
-from symbolica import N, S
+from symbolica import Expression, N, S
 
+from triangler import triangle_integrand
 from triangler.context import (
     TriangleIntegrandContext,
     TriangleIntegrandEvaluator,
@@ -10,8 +11,9 @@ from triangler.context import (
 from triangler.integrand_builder import IntegrandBuilder
 from triangler.integrator import ComplexIntegrator
 from triangler.runtime import jit_supported
+from triangler.symbolic import IMAG, REAL, THETA
 from triangler.symbolica_vectors import SymbolicaLorenzVec, SymbolicaVec
-from triangler.wrapped_eval import IMAG, REAL, THETA, WrappedEvaluator
+from triangler.wrapped_eval import WrappedEvaluator
 
 
 def test_vectors():
@@ -52,6 +54,112 @@ def test_contexts_do_not_share_mutable_defaults():
 
 def test_constant_evaluator():
     assert WrappedEvaluator(N(2), []).evaluate([])[0] == 2
+
+
+@pytest.mark.parametrize("subtract", [False, True])
+def test_public_triangle_integrand(subtract):
+    masses = [0.4 - 0.04j, 0.5 - 0.02j, 0.6 - 0.03j]
+    integrand = triangle_integrand(
+        masses, invariants=(1, 3, 8), subtract=subtract, jit=False
+    )
+    points = np.array([[[0.2, 0.3, 0.4], [0.4, -0.7, 1.2]]])
+
+    builder = IntegrandBuilder()
+    builder.center_counterterm_region_at_origin = False
+    builder.use_complex_dist = True
+    builder.smooth_mask = True
+    width = np.sqrt(8) / 2
+    assert integrand.context.subtraction_width == pytest.approx(width)
+    context = TriangleIntegrandContext(
+        masses=masses, subtraction_width=width, mask_width=np.sqrt(2) * width
+    )
+    context.set_external_momenta(1, 3, 8)
+    expression = builder.combined_result() if subtract else builder.unsubtracted()
+    reference = TriangleIntegrandEvaluator(
+        WrappedEvaluator(expression, builder.get_args(), jit=False), context
+    )
+
+    assert integrand(points).shape == (1, 2)
+    np.testing.assert_allclose(integrand(points), reference.eval(points), rtol=1e-12)
+    assert integrand(points[0, 0]).shape == ()
+    assert integrand(points[0, 0]) == pytest.approx(reference.eval(points[0, 0]))
+    assert integrand(np.empty((0, 3))).shape == (0,)
+    if subtract:
+        unsubtracted = triangle_integrand(
+            masses, invariants=(1, 3, 8), subtract=False, jit=False
+        )
+        origin = [0.0, 0.0, 0.0]
+        assert np.isfinite(integrand(origin))
+        assert integrand(origin) == unsubtracted(origin)
+
+
+def test_public_integrand_with_custom_center_and_masks():
+    masses = [0.4 - 0.04j] * 3
+    origin = np.array([0, 0.1, -0.2, 0.3])
+    integrand = triangle_integrand(
+        masses,
+        invariants=(1, 3, 8),
+        counterterm_center="origin",
+        counterterm_origin=origin[1:],
+        subtraction_mask="interval",
+        subtraction_width=0.9,
+        integrated_mask="step",
+        integrated_width=0.7,
+        jit=False,
+    )
+    context = TriangleIntegrandContext(
+        masses=masses, origin=origin, subtraction_width=0.9, mask_width=0.7
+    )
+    context.set_external_momenta(1, 3, 8)
+    builder = IntegrandBuilder()
+    reference = TriangleIntegrandEvaluator(
+        WrappedEvaluator(builder.combined_result(), builder.get_args(), jit=False),
+        context,
+    )
+    points = np.array([[0.2, 0.3, 0.4], [0.4, -0.7, 1.2]])
+    np.testing.assert_allclose(
+        integrand(points), reference(points - origin[1:]), rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("imag", [0.8, 1.0, 1.2])
+def test_disk_window_and_gaussian_addback(monkeypatch, imag):
+    builder = IntegrandBuilder()
+    builder.center_counterterm_region_at_origin = False
+    builder.use_complex_dist = True
+    builder.smooth_mask = True
+    builder.counterterm_eta_indices = [(0, 1)]
+    pole = 2 + 1j * imag
+    monkeypatch.setattr(
+        builder,
+        "e_surf_counterterm",
+        lambda i, j: [(N(1), N(2) + N(imag) * Expression.I)],
+    )
+    evaluator = WrappedEvaluator(
+        [builder.combined_counterterms(), builder.integrated_counterterm()],
+        builder.get_args(),
+        jit=False,
+    )
+    sigma = 1.0
+    context = TriangleIntegrandContext(
+        subtraction_width=1, mask_width=np.sqrt(2) * sigma, max_eta_min=1
+    )
+    # r=2.8 lies inside the unshrunk interval but outside the disk.
+    radii = np.array([2.4, 2.8])
+    points = np.column_stack([radii, np.zeros((2, 2))])
+    local, addback = evaluator.evaluate(context.get_args() + [points]).T
+    if imag >= 1:
+        np.testing.assert_array_equal(local, 0)
+        np.testing.assert_array_equal(addback, 0)
+        return
+
+    half_width = np.sqrt(1 - imag**2)
+    expected_local = (pole / radii[0]) ** 2 / (radii[0] - pole)
+    np.testing.assert_allclose(local, [expected_local, 0], rtol=1e-12)
+    integrated = np.log(half_width - 1j * imag) - np.log(-half_width - 1j * imag)
+    gaussian = np.exp(-((radii - 2) ** 2) / (2 * sigma**2))
+    gaussian /= np.sqrt(2 * np.pi) * sigma * (4 + sigma**2)
+    np.testing.assert_allclose(addback, pole**2 * integrated * gaussian, rtol=1e-12)
 
 
 def test_unsubtracted_against_numpy():

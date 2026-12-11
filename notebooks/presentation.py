@@ -35,9 +35,7 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
     from pathlib import Path
 
-    import triangler
-
-    image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
+    image_dir = Path(__file__).resolve().parents[1] / "images" / "presentation"
     image_dir.mkdir(parents=True, exist_ok=True)
 
     import matplotlib.pyplot as plt
@@ -45,7 +43,7 @@ def _(mo, run_study):
     import pyvista as pv
     from matplotlib.animation import FuncAnimation
 
-    HTML = mo.Html
+    from triangler.plot_util import get_contour, plot_complex_plane
 
     mo.output.append(
         mo.md(
@@ -70,24 +68,9 @@ def _(mo, run_study):
             - 2 * q[0]
         )
 
-    res = 100
-    x = y = z = np.linspace(-1.2, 1.2, res)
-
-    ks = np.stack(np.meshgrid(x, y, z), axis=-1)
-
     q = np.array([1, 0, 0, 0.5])
-    m1 = 0.5
-    m2 = 0.5
-
-    vals = e_surf(ks, q, m1, m2)
-
-    grid = pv.ImageData()
-    grid.dimensions = np.array(vals.shape)  # type: ignore
-    grid.origin = (x[0], y[0], z[0])
-    grid.spacing = (x[1] - x[0], y[1] - y[0], z[1] - z[0])
-
-    grid.point_data["vals"] = vals.flatten(order="F")
-    surf = grid.contour([0])  # type: ignore
+    limits = (-1.2, 1.2)
+    surf = get_contour(limits, limits, limits, lambda k: e_surf(k, q, 0.5, 0.5))
 
     plotter = pv.Plotter(off_screen=True)
     plotter.add_mesh(surf, color="cyan", opacity=0.5, smooth_shading=True)
@@ -105,62 +88,6 @@ def _(mo, run_study):
         )
     )
 
-    def plot_complex_plane(xs, ys, ax=None):
-        """Plot a complex→complex function using HSV color encoding for phase and magnitude.
-        xs is a 2D grid (from np.meshgrid) of complex-plane x-values, ys is the complex output.
-        NaN or inf values in ys are handled gracefully and shown as transparent.
-        """
-
-        if ax is None:
-            ax = plt.gca()
-
-        # Mask invalid data
-        valid_mask = np.isfinite(ys)
-        if not np.any(valid_mask):
-            raise ValueError("All ys values are NaN or inf — nothing to plot.")
-
-        # Compute phase and magnitude safely
-        phase = np.angle(np.where(valid_mask, ys, 0))
-        mag = np.abs(np.where(valid_mask, ys, 0))
-        max_mag = np.nanmax(mag)
-        mag = mag / max_mag if max_mag != 0 else mag
-
-        # HSV mapping
-        hue = (phase + np.pi) / (2 * np.pi)
-        value = mag
-
-        # HSV → RGB
-        rgb = plt.cm.hsv(hue)  # type: ignore
-        rgb[..., :3] *= value[..., None]
-
-        # Add transparency for invalid values
-        alpha = np.where(valid_mask, 1.0, 0.0)
-        rgb[..., -1] = alpha
-
-        # Compute plotting extents (robust to NaNs)
-        x_real = np.real(xs)
-        y_imag = np.imag(xs)
-        x_min, x_max = np.nanmin(x_real), np.nanmax(x_real)
-        y_min, y_max = np.nanmin(y_imag), np.nanmax(y_imag)
-
-        # Plot
-        plt.imshow(
-            rgb,
-            origin="lower",
-            extent=[x_min, x_max, y_min, y_max],  # type: ignore
-            interpolation="nearest",
-            aspect="equal",  # maintain correct aspect ratio
-        )
-
-    def plot_complex(xs, ys):
-        """
-        Plot a real -> complex function
-        """
-        plt.plot(xs, ys.real, label="re")
-        plt.plot(xs, ys.imag, label="im")
-
-    ## ~ 7 second runtime
-
     x = np.linspace(-2, 2, 300)
     y = np.linspace(-2, 2, 300)
     X, Y = np.meshgrid(x, y)
@@ -175,7 +102,8 @@ def _(mo, run_study):
         m1 = frame
         m2 = frame
         y = 1 / e_surf(xs[..., None] * k_hat, q, m1, m2)
-        plot_complex_plane(xs, y, ax=ax)
+        ax.clear()
+        plot_complex_plane(xs, y, ax=ax, cmap_factor=None)
         ax.set_xlabel("Re(k)")
         ax.set_ylabel("Im(k)")
         ax.set_title(f"mi = mj = {m1:.2f}")
@@ -185,8 +113,10 @@ def _(mo, run_study):
     )  # <=== show what happens with imaginary part
 
     ani = FuncAnimation(fig, update, frames=m_values, interval=200)  # type: ignore
-    ani.save("anim.gif", writer="pillow")
-    mo.output.append(HTML(ani.to_jshtml()))
+    with mo.status.spinner(title="Rendering the energy-surface animation"):
+        ani.save(image_dir / "animation.gif", writer="pillow")
+        animation = mo.Html(ani.to_jshtml())
+    mo.output.append(animation)
     plt.close()
 
     mo.output.append(

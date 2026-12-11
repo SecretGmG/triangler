@@ -35,11 +35,8 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
     from pathlib import Path
 
-    import triangler
-
-    image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
+    image_dir = Path(__file__).resolve().parents[1] / "images" / "newton"
     image_dir.mkdir(parents=True, exist_ok=True)
-    (image_dir / "newton").mkdir(parents=True, exist_ok=True)
 
     import matplotlib.pyplot as plt
     import numpy as np
@@ -58,10 +55,6 @@ def _(mo, run_study):
             Array of discovered root values.
         root_index : ndarray of shape (resolution, resolution)
             Integer index mapping each pixel to a root (0..len(roots)-1).
-        iters : ndarray of shape (resolution, resolution)
-            Number of iterations taken to converge (max_iter if not converged).
-        img : ndarray
-            Float image array (root index + normalized iteration) suitable for imshow.
         """
         re = np.linspace(xlim[0], xlim[1], resolution)
         im = np.linspace(ylim[0], ylim[1], resolution)
@@ -70,19 +63,16 @@ def _(mo, run_study):
         z = z.astype(np.complex128)
 
         # iteration trackers
-        iters = np.full(z.shape, max_iter, dtype=int)
         converged = np.zeros(z.shape, dtype=bool)
 
         # Newton iterations (vectorized)
-        for k in range(max_iter):
+        for _ in range(max_iter):
             # avoid division by zero: add tiny epsilon where derivative is zero
             derivative = dfunc(z) + 1e-12  # avoid div by 0
             # Newton step
             z_next = z - func(z) / derivative
             # check convergence using function value
-            just_converged = (~converged) & (np.abs(func(z_next)) < tol)
-            iters[just_converged] = k
-            converged = converged | just_converged
+            converged |= np.abs(func(z_next)) < tol
             z = z_next
 
         # After iterations, group final z into distinct roots
@@ -106,7 +96,7 @@ def _(mo, run_study):
                     root_index_flat[i] = len(root_list) - 1
         roots = np.array(root_list)
         root_index = root_index_flat.reshape(z.shape)
-        return roots, root_index, iters
+        return roots, root_index
 
     def e_surf(k_hats, qs, ms, Q, k):
         k = np.expand_dims(k, axis=-1)
@@ -128,53 +118,8 @@ def _(mo, run_study):
 
     from matplotlib.colors import hsv_to_rgb
 
-    def make_image(k_hat, qs, ms, Q, xlim, ylim, res, fig=None):
-        if fig is None:
-            fig = plt.figure()
-        # Generate fractal
-        roots, root_index, iters = newton_fractal(
-            lambda k: e_surf(k_hat, qs, ms, Q, k),
-            lambda k: d_e_surf(k_hat, qs, ms, k),
-            xlim=xlim,
-            ylim=ylim,
-            resolution=res,
-            max_iter=50,
-            tol=1e-12,
-        )
-
-        x = np.linspace(*xlim, res)  # type: ignore
-        y = np.linspace(*ylim, res)  # type: ignore
-        X, Y = np.meshgrid(x, y)
-        xs = X + 1j * Y
-        e_surface = 1 / e_surf(k_hat, qs, ms, Q, xs)
-        # magnitude → brightness
-        mag = np.log(np.abs(e_surface) + 0.01)
-        mag = mag / mag.max()  # normalize to [0,1]
-        mag = mag - mag.min()
-        # phase → hue
-        phase = np.angle(e_surface)
-        phase = (phase + np.pi) / (2 * np.pi)  # map [-pi,pi] to [0,1]
-
-        hsv = np.zeros(e_surface.shape + (3,))
-        hsv[..., 0] = phase
-        hsv[..., 1] = 1
-        hsv[..., 2] = mag
-        img = hsv_to_rgb(hsv)
-
-        ax = fig.subplots(1, 2)
-        ax[0].imshow(root_index, extent=xlim + ylim, origin="lower")
-        ax[0].set_xlabel("Re")
-        ax[0].set_ylabel("Im")
-        ax[0].scatter(roots.real, roots.imag, c="white")  # type: ignore
-        ax[0].tight_layout()
-
-        ax[1].imshow(img, extent=xlim + ylim, origin="lower")
-        ax[1].set_xlabel("Re")
-        ax[1].set_ylabel("Im")
-        fig.tight_layout()
-
     def make_image_data(k_hat, qs, ms, Q, xlim, ylim, res, max_iter):
-        roots, root_index, iters = newton_fractal(
+        roots, root_index = newton_fractal(
             lambda k: e_surf(k_hat, qs, ms, Q, k),
             lambda k: d_e_surf(k_hat, qs, ms, k),
             xlim=xlim,
@@ -242,7 +187,7 @@ def _(mo, run_study):
         im_img.set_data(img)
 
         title.set_text(f"Q = {Qs[i]:.2f}")
-        fig.savefig(f"{image_dir}/newton/{i:03d}.png", dpi=300)
+        fig.savefig(f"{image_dir}/{i:03d}.png", dpi=300)
         return im_roots, scat, im_img, title
 
     from matplotlib.animation import FuncAnimation
@@ -256,7 +201,15 @@ def _(mo, run_study):
         interval=200,
     )
 
-    ani.save(f"{image_dir}/newton/animation.gif", dpi=300)  # type: ignore
+    with mo.status.progress_bar(
+        total=len(Qs), title="Rendering Newton fractal frames", remove_on_exit=True
+    ) as progress:
+        ani.save(
+            f"{image_dir}/animation.gif",
+            dpi=300,
+            progress_callback=lambda frame, total: progress.update(),
+        )
+    mo.output.append(mo.md("Animation saved to `images/newton/animation.gif`."))
     return
 
 

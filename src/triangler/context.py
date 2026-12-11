@@ -2,11 +2,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import wraps
 
-import matplotlib.pyplot as plt
 import numpy as np
 
 from .integrand_builder import IntegrandBuilder
-from .plot_util import plot_complex, plot_complex_plane
 from .wrapped_eval import WrappedEvaluator
 
 
@@ -219,17 +217,16 @@ class TriangleIntegrandEvaluator:
     with a triangle integrand context
     """
 
-    def __init__(self, evaluator=None, context=None):
+    def __init__(self, evaluator=None, context=None, *, absolute_momenta=False):
         if evaluator is None:
             ib = IntegrandBuilder()
-            evaluator = WrappedEvaluator(
-                ib.combined_result(), ib.get_args(), "combined_result"
-            )
+            evaluator = WrappedEvaluator(ib.combined_result(), ib.get_args())
         self.evaluator = evaluator
 
         if context is None:
             context = TriangleIntegrandContext()
         self.context = context
+        self._absolute_momenta = absolute_momenta
 
     def eval(self, k):
         """
@@ -238,10 +235,16 @@ class TriangleIntegrandEvaluator:
         k = np.asarray(k)
         if k.ndim == 0 or k.shape[-1] != 3:
             raise ValueError("Momentum must have a final axis of length 3.")
+        if self._absolute_momenta:
+            k = k - self.context.origin[1:]
         shape = k.shape[:-1]
         return self.evaluator.evaluate(
             self.context.get_args() + [k.reshape(-1, 3)]
         ).reshape(shape)
+
+    def __call__(self, k):
+        """Evaluate at one momentum or an array of momenta."""
+        return self.eval(k)
 
     @_preserve_coefficients
     def plot_threshold_subtraction(
@@ -250,6 +253,10 @@ class TriangleIntegrandEvaluator:
         """
         Visualizes the threshold subtraction procedure to successfully visualize the thresholds a clip value may be provided, which clips the function at the percentile of the given clip value
         """
+        import matplotlib.pyplot as plt
+
+        from .plot_util import plot_complex, plot_complex_plane
+
         axis_labels = ["x", "y", "z"]
 
         x_dir = np.zeros(3)
@@ -268,50 +275,38 @@ class TriangleIntegrandEvaluator:
         ks_plane_jac = np.sum(ks_plane**2, axis=1)
         ks_line_jac = np.sum(ks_line**2, axis=1)
 
-        self.context.only_unsubtracted()
-        plt.subplots(2, 3, height_ratios=[3, 2], figsize=(20, 10))
-        plt.subplot(2, 3, 1)
-        plt.title("Unsubtracted integrand")
-        integrand = (self.eval(ks_plane) * ks_plane_jac).reshape(res, res)
-        plot_complex_plane(xs_plane, clip_abs(integrand, clip))
-        plt.xlabel(axis_labels[x_axis])
-        plt.ylabel(axis_labels[y_axis])
-        plt.subplot(2, 3, 4)
-        plot_complex(x, self.eval(ks_line) * ks_line_jac)
-        plt.legend()
-        plt.xlabel(axis_labels[x_axis])
-        plt.ylabel("Integrand")
+        _, axes = plt.subplots(2, 3, height_ratios=[3, 2], figsize=(20, 10))
+        modes = (
+            ("Unsubtracted integrand", self.context.only_unsubtracted, True),
+            ("Counterterm", self.context.only_counterterm, True),
+            (
+                "Subtracted integrand",
+                self.context.combined_integrand_without_integrated_counterterm,
+                False,
+            ),
+        )
+        for (top, bottom), (title, configure, clip_values) in zip(
+            axes.T, modes, strict=True
+        ):
+            configure()
+            values = (self(ks_plane) * ks_plane_jac).reshape(res, res)
+            if clip_values:
+                values = clip_abs(values, clip)
+            plot_complex_plane(xs_plane, values, ax=top)
+            top.set(title=title, xlabel=axis_labels[x_axis], ylabel=axis_labels[y_axis])
 
-        self.context.only_counterterm()
-        plt.subplot(2, 3, 2)
-        plt.title("Counterterm")
-        counter_term = (self.eval(ks_plane) * ks_plane_jac).reshape(res, res)
-        plot_complex_plane(xs_plane, clip_abs(counter_term, clip))
-        plt.xlabel(axis_labels[x_axis])
-        plt.ylabel(axis_labels[y_axis])
-        plt.subplot(2, 3, 5)
-        plot_complex(x, self.eval(ks_line) * ks_line_jac)
-        plt.legend()
-        plt.xlabel(axis_labels[x_axis])
-        plt.ylabel("Integrand")
-
-        self.context.combined_integrand_without_integrated_counterterm()
-        plt.subplot(2, 3, 3)
-        plt.title("Subtracted integrand")
-        subtracted = (self.eval(ks_plane) * ks_plane_jac).reshape(res, res)
-        plot_complex_plane(xs_plane, subtracted)
-        plt.xlabel(axis_labels[x_axis])
-        plt.ylabel(axis_labels[y_axis])
-        plt.subplot(2, 3, 6)
-        plot_complex(x, self.eval(ks_line) * ks_line_jac)
-        plt.legend()
-        plt.xlabel(axis_labels[x_axis])
-        plt.ylabel("Integrand")
+            plot_complex(x, self(ks_line) * ks_line_jac, ax=bottom)
+            bottom.set(xlabel=axis_labels[x_axis], ylabel="Integrand")
+            bottom.legend()
 
     def plot_planes(self, x_lim, y_lim, res=300, divide_jacobian=False):
         """
         Visualizes the integrand in the three planes xy, xz, yz
         """
+        import matplotlib.pyplot as plt
+
+        from .plot_util import plot_complex_plane
+
         plt.figure(figsize=(20, 7))
         for i, (x_, y_) in enumerate([(0, 1), (1, 2), (2, 0)]):
             x_axis = np.zeros(3)
@@ -337,6 +332,10 @@ class TriangleIntegrandEvaluator:
         """
         Visualizes the integrand along the unit sphere
         """
+        import matplotlib.pyplot as plt
+
+        from .plot_util import plot_complex_plane
+
         u = np.linspace(-1, 1, res)
         v = np.linspace(0, 1, res)
 
@@ -351,6 +350,10 @@ class TriangleIntegrandEvaluator:
         """
         plots the complex -> complex function integrand(x*k_hat) where x is in re_lim x im_lim*j
         """
+        import matplotlib.pyplot as plt
+
+        from .plot_util import plot_complex_plane
+
         if ax is None:
             ax = plt.gca()
         x = np.linspace(re_lim[0], re_lim[1], res)
@@ -396,18 +399,18 @@ class ThresholdFinder:
         a = ib.eta_radius_roots(*eta_a)[root_a]
         b = ib.eta_radius_roots(*eta_b)[root_b]
         self.a_eval = TriangleIntegrandEvaluator(
-            WrappedEvaluator(a, ib.get_args(), "a"), ctx
+            WrappedEvaluator(a, ib.get_args()), ctx
         )
         self.b_eval = TriangleIntegrandEvaluator(
-            WrappedEvaluator(b, ib.get_args(), "b"), ctx
+            WrappedEvaluator(b, ib.get_args()), ctx
         )
         self.ctx = ctx
 
     def get_root_a(self) -> float:
-        return self.a_eval.eval(np.array([0, 0, 1])).real  # type: ignore
+        return float(self.a_eval([0, 0, 1]).real)
 
     def get_root_b(self) -> float:
-        return self.b_eval.eval(np.array([0, 0, 1])).real  # type: ignore
+        return float(self.b_eval([0, 0, 1]).real)
 
     def find_threshold(
         self,

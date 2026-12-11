@@ -35,40 +35,25 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
     from pathlib import Path
 
-    import triangler
+    from triangler import triangle_integrand
 
-    image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
+    image_dir = Path(__file__).resolve().parents[1] / "images" / "gl_comp"
     image_dir.mkdir(parents=True, exist_ok=True)
-    (image_dir / "gl_comp").mkdir(parents=True, exist_ok=True)
 
     import numpy as np
     from matplotlib import pyplot as plt
 
-    from triangler.context import TriangleIntegrandContext, TriangleIntegrandEvaluator
-    from triangler.integrand_builder import IntegrandBuilder
-    from triangler.wrapped_eval import WrappedEvaluator
-
-    ctx = TriangleIntegrandContext()
-
-    ib = IntegrandBuilder()
-    ib.center_counterterm_region_at_origin = False
-    ib.use_complex_dist = True
-
-    evaluator = TriangleIntegrandEvaluator(
-        WrappedEvaluator(ib.combined_result(), ib.get_args(), "gl_comp"), ctx
+    evaluator = triangle_integrand(
+        masses=[1 - 1e-10j] * 3,
+        invariants=(16, 16, 100),
+        subtraction_mask="disk",
+        subtraction_width=10,
+        integrated_mask="step",
     )
-
-    ctx.set_external_momenta(16, 16, 100)
-    print(ctx.p1, ctx.p2)
-
-    mass = 1 - 1e-10j
-    ctx.masses = [mass, mass, mass]  # type: ignore
-
-    ctx.subtraction_width = 10
-    ctx.mask_width = 10
+    ctx = evaluator.context
 
     evaluator.plot_threshold_subtraction((-30, 30), (-30, 30), 2, 0)
-    plt.savefig(f"{image_dir}/gl_comp/variable_subtraction.png", dpi=300)
+    plt.savefig(f"{image_dir}/variable_subtraction.png", dpi=300)
     mo.output.append(plt.gcf())
     plt.close()
 
@@ -81,20 +66,44 @@ def _(mo, run_study):
 
     ci = ComplexIntegrator(3)
     ctx.combined_integrand()
-    print("My result:")
-    print(ci.integrate(evaluator.eval, spherical, 50, 2_000, rng))
-    print(f"OneLOop result = {ctx.get_reference()}")
+    with mo.status.spinner(title="Integrating the subtracted triangle"):
+        result = ci.integrate(evaluator, spherical, 50, 2_000, rng)
+    reference = ctx.get_reference()
+    mo.output.append(
+        mo.md(f"""
+        ## Integral comparison
+
+        | Estimate | Real | Imaginary |
+        | --- | ---: | ---: |
+        | Numerical | {result.real_avg:.6g} ± {result.real_err:.2g} | {result.imag_avg:.6g} ± {result.imag_err:.2g} |
+        | OneLOop | {reference.real:.6g} | {reference.imag:.6g} |
+
+        {result.nr_iters():,} samples · Relative absolute error {result.relative_abs_err():.2%}
+        """)
+    )
 
     momentum = np.array([-4.270233167322303, 1.3874828635700442, -1.9595917942265426])
 
     ctx.only_unsubtracted()
-    print(evaluator.eval(np.array([0.1, 0.2, 0.3])))
+    unsubtracted = complex(evaluator([0.1, 0.2, 0.3]))
     ctx.only_counterterm()
-    print(evaluator.eval(momentum))
+    counterterm = complex(evaluator(momentum))
 
     ratio = 2.3455866796767623e-7 / (0e0 + 1.0185942519620534e-7j)
-    print(ratio)
+    mo.output.append(
+        mo.accordion(
+            {
+                "Pointwise diagnostics": mo.md(f"""
+                - External four-momenta: `{ctx.p1}` and `{ctx.p2}`
+                - Unsubtracted integrand at `[0.1, 0.2, 0.3]`: `{unsubtracted:.6g}`
+                - Counterterm at `{momentum}`: `{counterterm:.6g}`
+                - Stored comparison ratio: `{ratio:.6g}`
+                """)
+            }
+        )
+    )
 
+    reference_rows = []
     for mass in [
         0.5,
         1,
@@ -120,10 +129,19 @@ def _(mo, run_study):
         100,
     ]:
         ctx.masses = [mass, mass, mass]  # type: ignore
-        print(
-            f"p1={ctx.p1}, p2={ctx.p2}, masses = {mass}, OneLOop result = {ctx.get_reference()}"
+        reference = ctx.get_reference()
+        reference_rows.append(
+            {"Mass": mass, "Real": reference.real, "Imaginary": reference.imag}
         )
-        print(ctx.get_reference())
+    mo.output.append(
+        mo.ui.table(
+            reference_rows,
+            label="OneLOop reference by mass",
+            selection=None,
+            show_data_types=False,
+            format_mapping={"Real": "{:.6g}".format, "Imaginary": "{:.6g}".format},
+        )
+    )
     return
 
 

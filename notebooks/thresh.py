@@ -35,13 +35,6 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
 
     def _run_study():
-        from pathlib import Path
-
-        import triangler
-
-        image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
-        image_dir.mkdir(parents=True, exist_ok=True)
-
         import matplotlib.pyplot as plt
         import numpy as np
 
@@ -106,11 +99,16 @@ def _(mo, run_study):
             naive_int = sum(elipt_inv) * (xs[1] - xs[0])
             thresh_int = sum(sum_) * (xs[1] - xs[0]) + thresh_int
 
-            print(f"q = ({qs[i]:.3f} {qt[i]:.3f})")
-            print(f"m = ({m:.3f})")
+            mo.output.append(
+                mo.md(f"""
+                **Mass** `{m:.3f}` · **Momentum shift** `({qs[i]:.3f}, {qt[i]:.3f})`
 
-            print(f"naive integral:      {naive_int:.3f}")
-            print(f"threshold subtacted: {thresh_int:.3f}")
+                | Integration | Value |
+                | --- | ---: |
+                | Unsubtracted | `{naive_int:.3f}` |
+                | Threshold-subtracted | `{thresh_int:.3f}` |
+                """)
+            )
 
             plt.figure(figsize=(20, 4))
 

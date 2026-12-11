@@ -10,26 +10,11 @@ def _():
     import matplotlib.pyplot as plt
     import numpy as np
 
-    from triangler.context import (
-        TriangleIntegrandContext,
-        TriangleIntegrandEvaluator,
-        spherical,
-    )
-    from triangler.integrand_builder import IntegrandBuilder
+    from triangler import triangle_integrand
+    from triangler.context import spherical
     from triangler.integrator import ComplexIntegrator
-    from triangler.wrapped_eval import WrappedEvaluator
 
-    return (
-        ComplexIntegrator,
-        IntegrandBuilder,
-        TriangleIntegrandContext,
-        TriangleIntegrandEvaluator,
-        WrappedEvaluator,
-        mo,
-        np,
-        plt,
-        spherical,
-    )
+    return ComplexIntegrator, mo, np, plt, spherical, triangle_integrand
 
 
 @app.cell
@@ -40,6 +25,8 @@ def _(mo):
     evaluators. The reference comes from Symbolica Community’s integrated OneLOop C0.
 
     The external invariants are $p_1^2=1$, $p_2^2=3$, $(p_1+p_2)^2=8$.
+    The subtraction radius sets the disk radius around each radial pole and
+    the Gaussian standard deviation for the integrated counterterm.
     """)
     return
 
@@ -48,7 +35,7 @@ def _(mo):
 def _(mo):
     mass = mo.ui.slider(0.2, 3.0, step=0.05, value=0.4, label="Mass")
     width = mo.ui.slider(-5, -1, step=0.25, value=-2, label="log₁₀(relative width)")
-    radius = mo.ui.slider(0.2, 5.0, step=0.1, value=1.0, label="Subtraction radius")
+    radius = mo.ui.slider(0.2, 5.0, step=0.1, value=1.4, label="Subtraction radius")
     samples = mo.ui.number(
         start=100, stop=100000, step=100, value=2000, label="Samples per epoch"
     )
@@ -58,30 +45,12 @@ def _(mo):
 
 
 @app.cell
-def _(IntegrandBuilder, WrappedEvaluator):
-    builder = IntegrandBuilder()
-    builder.center_counterterm_region_at_origin = False
-    builder.smooth_mask = True
-    compiled = WrappedEvaluator(builder.combined_result(), builder.get_args())
-    return (compiled,)
-
-
-@app.cell
-def _(
-    TriangleIntegrandContext,
-    TriangleIntegrandEvaluator,
-    compiled,
-    mass,
-    radius,
-    width,
-):
-    context = TriangleIntegrandContext(
-        masses=[mass.value * (1 - 1j * 10**width.value)] * 3
+def _(mass, radius, triangle_integrand, width):
+    triangle = triangle_integrand(
+        masses=[mass.value * (1 - 1j * 10**width.value)] * 3,
+        invariants=(1, 3, 8),
+        subtraction_width=radius.value,
     )
-    context.set_external_momenta(1, 3, 8)
-    context.subtraction_width = radius.value
-    context.mask_width = radius.value
-    triangle = TriangleIntegrandEvaluator(compiled, context)
     return (triangle,)
 
 
@@ -89,7 +58,7 @@ def _(
 def _(np, plt, triangle):
     _z = np.linspace(-4, 4, 401)
     _points = np.column_stack([np.full_like(_z, 0.1), np.zeros_like(_z), _z])
-    _values = triangle.eval(_points)
+    _values = triangle(_points)
     _figure, _axis = plt.subplots()
     _axis.plot(_z, _values.real, label="Real")
     _axis.plot(_z, _values.imag, label="Imaginary")
@@ -117,9 +86,10 @@ def _(
     triangle,
 ):
     mo.stop(not integrate.value)
-    result = ComplexIntegrator(3).integrate(
-        triangle.eval, spherical, 10, int(samples.value)
-    )
+    with mo.status.spinner(title="Integrating the triangle"):
+        result = ComplexIntegrator(3).integrate(
+            triangle, spherical, 10, int(samples.value)
+        )
     mo.md(f"""Numerical: {result.complex_result():.8g} ± {result.err_abs():.2g}
 
     Reference: {reference:.8g}

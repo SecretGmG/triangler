@@ -7,11 +7,8 @@ import numpy as np
 from symbolica import Expression
 
 from .runtime import jit_supported
-from .symbolic import IMAG as IMAG
-from .symbolic import REAL as REAL
-from .symbolic import THETA as THETA
 from .symbolic import function_definitions
-from .symbolica_vectors import SymbolicaLorenzVec, SymbolicaVec
+from .symbolica_vectors import SymbolicaVec
 
 
 @lru_cache(maxsize=32)
@@ -43,45 +40,30 @@ class WrappedEvaluator:
     keyed by expressions and ordered parameters, never by a filename.
     """
 
-    def __init__(
-        self, expression, args, name="integrand", force_rebuild=False, *, jit=None
-    ):
-        self.expression = expression
+    def __init__(self, expression, args, *, jit=None):
         self.expressions = (
             (expression,) if isinstance(expression, Expression) else tuple(expression)
         )
         if not self.expressions:
             raise ValueError("At least one output expression is required.")
         self.args = tuple(args)
-        if len(set(self.flat_args())) != len(self.flat_args()):
+        parameters = tuple(
+            component
+            for arg in self.args
+            for component in (arg.values if isinstance(arg, SymbolicaVec) else (arg,))
+        )
+        if len(set(parameters)) != len(parameters):
             raise ValueError("Evaluator parameters must be unique.")
-        self.name = name
         self.jit = jit_supported() if jit is None else jit
         if self.jit and not jit_supported():
             raise RuntimeError("JIT executable memory is unavailable; use jit=False.")
-        self.ensure_evaluator(force_rebuild)
+        self.evaluator = _build(self.expressions, parameters, self.jit)
 
-    def flat_args(self):
-        return [
-            component
-            for arg in self.args
-            for component in (
-                arg.values
-                if isinstance(arg, (SymbolicaLorenzVec, SymbolicaVec))
-                else (arg,)
-            )
-        ]
-
-    def ensure_evaluator(self, force_rebuild=False):
-        factory = _build.__wrapped__ if force_rebuild else _build
-        self.evaluator = factory(self.expressions, tuple(self.flat_args()), self.jit)
-
-    @staticmethod
-    def flatten_vectors(args):
+    def _flatten_vectors(self, args):
         columns = []
-        for key, value in args.items():
+        for key, value in zip(self.args, args, strict=True):
             value = np.asarray(value)
-            if isinstance(key, (SymbolicaLorenzVec, SymbolicaVec)):
+            if isinstance(key, SymbolicaVec):
                 if value.ndim == 0 or value.shape[-1] != len(key.values):
                     raise ValueError(
                         f"Expected a final vector axis of length {len(key.values)}."
@@ -99,7 +81,7 @@ class WrappedEvaluator:
     def evaluate(self, args: Sequence):
         if len(args) != len(self.args):
             raise ValueError(f"Expected {len(self.args)} arguments, got {len(args)}.")
-        values = self.flatten_vectors(dict(zip(self.args, args, strict=True)))
+        values = self._flatten_vectors(args)
         if len(values) == 0:
             result = np.empty((0, len(self.expressions)), dtype=np.complex128)
         else:

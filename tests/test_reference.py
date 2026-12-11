@@ -1,6 +1,9 @@
 import numpy as np
 import pytest
 
+from triangler import triangle_integrand
+from triangler.context import spherical
+from triangler.integrator import ComplexIntegrator
 from triangler.reference import (
     TO_FEYNMAN,
     triangle_coefficients,
@@ -32,15 +35,29 @@ def test_native_symbolic_coefficients():
     assert coefficients[2].evaluate({}) == 0
 
 
+@pytest.mark.parametrize(
+    "masses,invariants",
+    [
+        ([0.4] * 3, (1, 3, 8)),
+        ([0] * 3, (-1, -1.5, 1)),
+        ([0] * 3, (-1, -2, 1)),
+    ],
+)
+def test_public_integrand_at_zero_width_matches_reference(masses, invariants):
+    integrand = triangle_integrand(masses, invariants=invariants, jit=False)
+    result = ComplexIntegrator(3).integrate(integrand, spherical, 10, 5000)
+    reference = integrand.context.get_reference()
+    assert abs(result.real_avg - reference.real) < 6 * result.real_err
+    assert abs(result.imag_avg - reference.imag) < 6 * result.imag_err
+
+
 @pytest.mark.parametrize("subtracted", [False, True])
 def test_triangle_numerical_integral_matches_reference(subtracted):
     from triangler.context import (
         TriangleIntegrandContext,
         TriangleIntegrandEvaluator,
-        spherical,
     )
     from triangler.integrand_builder import IntegrandBuilder
-    from triangler.integrator import ComplexIntegrator
     from triangler.wrapped_eval import WrappedEvaluator
 
     ctx = TriangleIntegrandContext(

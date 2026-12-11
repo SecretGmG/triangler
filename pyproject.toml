@@ -7,12 +7,11 @@ requires-python = ">=3.12"
 dependencies = [
     "symbolica>=3.0.3,<4",
     "numpy>=2.4,<3",
-    "matplotlib>=3.10,<4",
-    "marimo>=0.24,<1",
-    "tqdm>=4.67,<5",
 ]
 
 [project.optional-dependencies]
+plotting = ["matplotlib>=3.10,<4"]
+notebooks = ["triangler[plotting]", "marimo>=0.24,<1"]
 visualization = ["pyvista>=0.47,<1", "pillow>=12,<13"]
 
 [dependency-groups]

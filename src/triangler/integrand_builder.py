@@ -12,29 +12,15 @@ I_EPS = Expression.I * EPS
 
 
 def exp_mask(x, center, width):
-    mask = Expression.EXP(-((center - x) ** N(2)) / width ** N(2))
-    norm = sqrt(Expression.PI) * width * (center ** N(2) + width ** N(2) / N(2))
+    mask = (-((center - x) ** 2) / width**2).exp()
+    norm = Expression.PI.sqrt() * width * (center**2 + width**2 / 2)
     return mask / norm
 
 
 def theta_mask(x, center, width):
-    mask = THETA(width - c_abs(x - center))
-    norm = ((center + width) ** N(3) - (center - width) ** N(3)) / N(3)
+    mask = THETA(width - (x - center).abs())
+    norm = 2 * width * (center**2 + width**2 / 3)
     return mask / norm
-
-
-def sqrt(e: Expression):
-    """
-    returns the square root of e
-    """
-    return e**HALF
-
-
-def c_abs(e: Expression):
-    """
-    returns the absolute value of the complex number e
-    """
-    return e.abs()
 
 
 class IntegrandBuilder:
@@ -71,12 +57,10 @@ class IntegrandBuilder:
     mask_width = S("mask_width")
 
     # commonly used shorthands
-    r = k.squared() ** HALF
+    r = k.squared().sqrt()
     k_hat: SymbolicaVec = k.normalized()
 
-    # indices for the counterterm
-    # this only works by assuming that q0_0 < q1_0 < q2_0
-    # if this where not the case, other indices have to be used here
+    # The context sorts the offsets by increasing energy.
     counterterm_eta_indices = [
         (0, 1),
         (1, 2),
@@ -183,9 +167,10 @@ class IntegrandBuilder:
 
         d = b ** N(2) - N(4) * a * c
 
+        root = d.sqrt()
         return [
-            (-b + sqrt(d)) / (N(2) * a) + I_EPS,  # needed for correct branch choice
-            (-b - sqrt(d)) / (N(2) * a) - I_EPS,  # needed for correct branch choice
+            (-b + root) / (2 * a) + I_EPS,
+            (-b - root) / (2 * a) - I_EPS,
         ]
 
     def ddk_eta(self, i, j, k):
@@ -197,19 +182,17 @@ class IntegrandBuilder:
         return d1 + d2
 
     def eta_min(self, i, j):
-        """
-        returns the minimum of the e-surface (i,j) over R³
-        """
-        q: SymbolicaLorenzVec = (self.qs[i] - self.qs[j]) * HALF
-        q_min = (
-            (self.masses[j] - self.masses[i])
-            / (self.masses[i] + self.masses[j])
-            * q.spatial()
-        )
+        """Return the minimum for real masses, continued to complex masses."""
+        q = self.qs[i] - self.qs[j]
         return (
-            sqrt((q_min - q.spatial()).squared() + self.masses[i] ** N(2))
-            + sqrt((q_min + q.spatial()).squared() + self.masses[j] ** N(2))
-            + N(2) * q.t()
+            q.spatial().squared() + (self.masses[i] + self.masses[j]) ** 2
+        ).sqrt() + q.t()
+
+    def _surface_selector(self, i, j):
+        # Equal-energy pairs have no isolated threshold pole to subtract.
+        energy_gap = self.qs[j].t() - self.qs[i].t()
+        return Expression.IF(
+            THETA(energy_gap), THETA(self.max_eta_min - self.eta_min(i, j)), 0
         )
 
     def e_surf_counterterm(self, i, j) -> list[tuple[Expression, Expression]]:
@@ -225,15 +208,16 @@ class IntegrandBuilder:
 
             selector = N(1)
             if self.check_singularities_per_sample:
-                selector = selector * THETA(N(1e-8) - c_abs(self.e_surf(i, j, k_star)))
+                selector = THETA(N(1e-8) - self.e_surf(i, j, k_star).abs())
 
-            selector = selector * THETA(self.max_imag_root - c_abs(IMAG(r_star)))
-            selector = selector * THETA(self.max_eta_min - self.eta_min(i, j))
+            selector *= THETA(self.max_imag_root - IMAG(r_star).abs())
 
-            factor = selector * (
+            factor = Expression.IF(
+                selector,
                 self.collect_other_etas(i, j, k_star)
                 * self.prefactor(k_star)
-                / self.ddk_eta(i, j, k_star)
+                / self.ddk_eta(i, j, k_star),
+                0,
             )
             out.append((factor, r_star))
 
@@ -255,26 +239,36 @@ class IntegrandBuilder:
             other_etas += 1 / (self.e_surf(i, j, k))
         return other_etas
 
+    def _subtraction_center(self, r_star):
+        """Return the center of the disk or real interval."""
+        center = N(0) if self.center_counterterm_region_at_origin else REAL(r_star)
+        if self.use_complex_dist:
+            center += Expression.I * IMAG(r_star)
+        return center
+
     def combined_counterterms(self):
         """
         returns the counterterm of the integrand at self.k
         """
         ct = N(0)
         for i, j in self.counterterm_eta_indices:
+            surface = N(0)
             for factor, r_star in self.e_surf_counterterm(i, j):
-                if self.center_counterterm_region_at_origin:
-                    selector = THETA(self.subtraction_radius - self.r)
-                else:
-                    if self.use_complex_dist:
-                        selector = THETA(
-                            self.subtraction_radius - c_abs(self.r - r_star)
-                        )
-                    else:
-                        selector = THETA(
-                            self.subtraction_radius - c_abs(self.r - REAL(r_star))
-                        )
-                ct += selector * factor * (r_star / self.r) ** N(2) / (self.r - r_star)
-        return ct
+                center = self._subtraction_center(r_star)
+                distance = (
+                    self.r
+                    if self.center_counterterm_region_at_origin
+                    and not self.use_complex_dist
+                    else (self.r - center).abs()
+                )
+                surface += Expression.IF(
+                    THETA(self.subtraction_radius - distance),
+                    factor * (r_star / self.r) ** N(2) / (self.r - r_star),
+                    0,
+                )
+            ct += Expression.IF(self._surface_selector(i, j), surface, 0)
+        # The radial direction is undefined at this single point.
+        return Expression.IF(self.r, ct, 0)
 
     def integrated_counterterm(self):
         """
@@ -282,38 +276,33 @@ class IntegrandBuilder:
         """
         ct = N(0)
         for i, j in self.counterterm_eta_indices:
-            values = self.e_surf_counterterm(i, j)
-            for factor, r_star in values:
-                if self.use_complex_dist:
-                    thresh = THETA(
-                        self.subtraction_radius**2 - IMAG(r_star) ** 2
-                    ) * sqrt(self.subtraction_radius**2 - IMAG(r_star) ** 2)
-                else:
-                    thresh = self.subtraction_radius
-
-                if self.center_counterterm_region_at_origin:
-                    integrated = Expression.LOG(thresh - r_star) - Expression.LOG(
-                        -thresh - r_star
-                    )
-
-                    center = N(0)
-                else:
-                    real_r_star = REAL(r_star)
-                    upper = real_r_star + thresh
-                    lower = real_r_star - thresh
-                    integrated = Expression.LOG(upper - r_star) - Expression.LOG(
-                        lower - r_star
-                    )
-
-                    center = real_r_star
+            surface = N(0)
+            for factor, r_star in self.e_surf_counterterm(i, j):
+                window_center = self._subtraction_center(r_star)
+                center = REAL(window_center)
+                half_width_squared = (
+                    self.subtraction_radius**2 - IMAG(window_center) ** 2
+                )
+                half_width = (
+                    half_width_squared.sqrt()
+                    if self.use_complex_dist
+                    else self.subtraction_radius
+                )
+                offset = center - r_star
+                integrated = (offset + half_width).log() - (offset - half_width).log()
 
                 if self.smooth_mask:
                     mask = exp_mask(self.r, center, self.mask_width)
                 else:
                     mask = theta_mask(self.r, center, self.mask_width)
 
-                ct += factor * r_star ** N(2) * integrated * mask
-        return ct
+                surface += Expression.IF(
+                    THETA(half_width_squared),
+                    factor * r_star ** N(2) * integrated * mask,
+                    0,
+                )
+            ct += Expression.IF(self._surface_selector(i, j), surface, 0)
+        return Expression.IF(self.r, ct, 0)
 
     def combined_result(self):
         """

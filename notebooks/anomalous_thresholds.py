@@ -35,18 +35,14 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
     from pathlib import Path
 
-    import triangler
-
-    image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
+    image_dir = Path(__file__).resolve().parents[1] / "images" / "anomalous"
     image_dir.mkdir(parents=True, exist_ok=True)
-    (image_dir / "anomalous").mkdir(parents=True, exist_ok=True)
 
     import matplotlib.pyplot as plt
     import numpy as np
 
     # do this to trigger the banner here so it doesn't get in the way later
     import symbolica as sb
-    from tqdm.auto import tqdm
 
     from triangler.context import (
         ThresholdFinder,
@@ -63,7 +59,6 @@ def _(mo, run_study):
     ctx = TriangleIntegrandContext()
 
     ib = IntegrandBuilder()
-    ib.check_singularities_per_sample = False
     ib.center_counterterm_region_at_origin = False
     ib.smooth_mask = True
 
@@ -71,17 +66,7 @@ def _(mo, run_study):
     ctx.mask_width = 10
 
     full_integrand = TriangleIntegrandEvaluator(
-        WrappedEvaluator(ib.combined_result(), ib.get_args(), "full_integrand"), ctx
-    )
-
-    e_12 = TriangleIntegrandEvaluator(
-        WrappedEvaluator(ib.e_surf(0, 1, ib.k), ib.get_args(), "e_12"), ctx
-    )
-    e_23 = TriangleIntegrandEvaluator(
-        WrappedEvaluator(ib.e_surf(1, 2, ib.k), ib.get_args(), "e_23"), ctx
-    )
-    e_13 = TriangleIntegrandEvaluator(
-        WrappedEvaluator(ib.e_surf(0, 2, ib.k), ib.get_args(), "e_13"), ctx
+        WrappedEvaluator(ib.combined_result(), ib.get_args()), ctx
     )
 
     IMAG = 0
@@ -95,44 +80,71 @@ def _(mo, run_study):
         ctx.set_external_momenta(p12, p2**2, s)
 
     finder = ThresholdFinder(ctx, (0, 1), (0, 2), 0, 1)
-    AT: float = 0
-    AT = finder.find_threshold(set_anomalous_configuration, 190, 210)  # type: ignore
+    AT = finder.find_threshold(set_anomalous_configuration, 190, 210)
+    if AT is None:
+        raise ValueError("No anomalous threshold was found between 190 and 210 GeV.")
     ORIGIN = finder.get_root_a()
 
-    print(f"threshold: {AT}")
-    print(f"z-origin: {ORIGIN}")
+    mo.output.append(
+        mo.md(
+            f"**Anomalous threshold** {AT:.6g} GeV  ·  "
+            f"**Radial origin along z** {ORIGIN:.6g} GeV"
+        )
+    )
 
     ctx.origin = np.array([0, 0, 0, ORIGIN])
     set_anomalous_configuration(AT - 0.1)
 
-    def integrate_over_p2(p2s, triangle, epochs=50, iters=1000):
+    def plot_scan(samples, reference_grid, title, filename, *, rotation=0):
+        ctx.combined_integrand()
         results = []
-        real_err = []
-        imag_err = []
-        convergence = []
-        for p2 in tqdm(p2s):
-            set_anomalous_configuration(p2=p2)
-            ci = ComplexIntegrator(3)
-            result = ci.integrate(triangle.eval, spherical, epochs, iters, rng)
-            results.append(result.real_avg + 1j * result.imag_avg)
-            real_err.append(result.real_err)
-            imag_err.append(result.imag_err)
-            convergence.append(result.rsd())
+        for p2 in mo.status.progress_bar(samples, title=title, remove_on_exit=True):
+            set_anomalous_configuration(p2)
+            results.append(
+                ComplexIntegrator(3).integrate(full_integrand, spherical, 50, 1000, rng)
+            )
 
-        return (
-            np.array(results),
-            np.array(real_err),
-            np.array(imag_err),
-            np.array(convergence),
-        )
+        reference = []
+        for p2 in reference_grid:
+            set_anomalous_configuration(p2)
+            reference.append(ctx.get_reference())
 
-    def reference_over_p2(p2s):
-        ref = []
-        for p2 in p2s:
-            set_anomalous_configuration(p2=p2)
-            ref.append(ctx.get_reference())
+        reference = np.array(reference)
+        fig, ax = plt.subplots()
+        for label, values, errors, exact in (
+            (
+                "Re",
+                [r.real_avg for r in results],
+                [r.real_err for r in results],
+                reference.real,
+            ),
+            (
+                "Im",
+                [r.imag_avg for r in results],
+                [r.imag_err for r in results],
+                reference.imag,
+            ),
+        ):
+            (line,) = ax.plot(
+                reference_grid, exact, label=f"{label}(reference)", alpha=0.6
+            )
+            ax.errorbar(
+                samples,
+                values,
+                errors,
+                ls="",
+                capsize=3,
+                color=line.get_color(),
+                label=f"{label}(computed)",
+            )
 
-        return np.array(ref)
+        ax.set_xlabel(r"$\sqrt{p_2^2}$ [GeV]")
+        ax.tick_params(axis="x", labelrotation=rotation)
+        ax.grid(True)
+        ax.legend()
+        fig.savefig(image_dir / filename, dpi=300)
+        mo.output.append(fig)
+        plt.close(fig)
 
     full_integrand.plot_threshold_subtraction(
         (-100, 100), (-100, 100), x_axis=2, clip=99
@@ -141,73 +153,20 @@ def _(mo, run_study):
     mo.output.append(plt.gcf())
     plt.close()
 
-    sample_p2 = np.linspace(170, 210, 20)
-    reference_p2 = np.linspace(170, 210, 200)
-
-    ctx.combined_integrand()
-    combined_res = integrate_over_p2(sample_p2, full_integrand)
-
-    ref = reference_over_p2(reference_p2)  # type: ignore
-
-    plt.plot(reference_p2, ref.real, label="Re(reference)", alpha=0.6)  # type: ignore
-    plt.plot(reference_p2, ref.imag, label="Im(reference)", alpha=0.6)  # type: ignore
-    plt.errorbar(
-        sample_p2,
-        combined_res[0].real,  # type: ignore
-        combined_res[1],
-        ls="",
-        capsize=3,
-        label="Re(computed)",
+    plot_scan(
+        np.linspace(170, 210, 20),
+        np.linspace(170, 210, 200),
+        "Full threshold scan",
+        f"integrated_imag{IMAG:.1f}.png",
     )
-    plt.errorbar(
-        sample_p2,
-        combined_res[0].imag,  # type: ignore
-        combined_res[2],
-        ls="",
-        capsize=3,
-        label="Im(computed)",
+
+    plot_scan(
+        np.linspace(AT - 4, AT + 4, 21),
+        np.linspace(AT - 4, AT + 4, 201),
+        "Scan near the anomalous threshold",
+        "integrated_zoomed.png",
+        rotation=45,
     )
-    plt.xlabel("$\\sqrt{p_2^2}$ [GeV]")
-    plt.grid(True)
-    plt.legend()
-    plt.savefig(f"{image_dir}/anomalous/integrated_imag{IMAG:.1f}.png", dpi=300)
-    mo.output.append(plt.gcf())
-    plt.close()
-
-    d = 4
-    sample_p2 = np.linspace(AT - d, AT + d, 21)
-    reference_p2 = np.linspace(AT - d, AT + d, 201)
-
-    ctx.combined_integrand()
-    combined_res = integrate_over_p2(sample_p2, full_integrand)
-
-    ref = reference_over_p2(reference_p2)
-
-    plt.plot(reference_p2, ref.real, label="Re(reference)", alpha=0.6)  # type: ignore
-    plt.plot(reference_p2, ref.imag, label="Im(reference)", alpha=0.6)  # type: ignore
-    plt.errorbar(
-        sample_p2,
-        combined_res[0].real,  # type: ignore
-        combined_res[1],
-        ls="",
-        capsize=3,
-        label="Re(computed)",
-    )
-    plt.errorbar(
-        sample_p2,
-        combined_res[0].imag,  # type: ignore
-        combined_res[2],
-        ls="",
-        capsize=3,
-        label="Im(computed)",
-    )
-    plt.grid(True)
-    plt.legend()
-    plt.xlabel("$\\sqrt{p_2^2}$ [GeV]")
-    plt.savefig(f"{image_dir}/anomalous/integrated_zoomed.png", dpi=300)
-    plt.xticks(rotation=45)
-    mo.output.append(plt.gcf())
-    plt.close()
     return
 
 

@@ -35,9 +35,7 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
     from pathlib import Path
 
-    import triangler
-
-    image_dir = Path(triangler.__file__).resolve().parents[2] / "images"
+    image_dir = Path(__file__).resolve().parents[1] / "images"
     image_dir.mkdir(parents=True, exist_ok=True)
 
     import numpy as np

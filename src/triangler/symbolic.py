@@ -29,4 +29,4 @@ def IMAG(value: Expression) -> Expression:
 def THETA(value: Expression) -> Expression:
     """Strict Heaviside of the real part, including theta(0) = 0."""
     real = REAL(value)
-    return Expression.IF(real, (1 + real / real.abs()) / 2, 0)
+    return Expression.IF(real + real.abs(), 1, 0)

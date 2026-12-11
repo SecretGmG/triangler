@@ -95,6 +95,3 @@ class SymbolicaLorenzVec(SymbolicaVec):
         return super().__mul__(other)
 
     __rmul__ = __mul__
-
-
-SymbolicaLorentzVec = SymbolicaLorenzVec
