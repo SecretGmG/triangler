@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from symbolica import Expression, N, S
 
+import complex_triangle.wrapped_eval as wrapped_eval
 from complex_triangle import triangle_integrand
 from complex_triangle.context import (
     TriangleIntegrandContext,
@@ -54,6 +55,60 @@ def test_contexts_do_not_share_mutable_defaults():
 
 def test_constant_evaluator():
     assert WrappedEvaluator(N(2), []).evaluate([])[0] == 2
+
+
+def test_default_compiled_backend_matches_interpreter():
+    points = np.random.default_rng(0).normal(size=(12, 8, 3))
+    for mass in (0, 0.4, 0.4 - 0.04j):
+        options = dict(masses=[mass] * 3, invariants=(1, 3, 8))
+        compiled = triangle_integrand(**options)
+        if compiled.backend != "compiled":
+            pytest.skip("The native C++ evaluator could not be built.")
+        interpreter = triangle_integrand(**options, backend="interpreter")
+        assert interpreter.backend == "interpreter"
+        assert compiled(points).shape == (12, 8)
+        np.testing.assert_allclose(
+            compiled(points), interpreter(points), rtol=2e-10, atol=1e-13
+        )
+
+
+@pytest.mark.parametrize("backend", ["compiled", "jit"])
+def test_backend_fallback_during_initialization(monkeypatch, backend):
+    def missing_compiler(evaluator):
+        raise OSError("C++ compiler unavailable")
+
+    monkeypatch.setattr(wrapped_eval, "_compile_cpp", missing_compiler)
+    monkeypatch.setattr(wrapped_eval, "jit_supported", lambda: False)
+    x = S(f"fallback_{backend}_x")
+    with pytest.warns(RuntimeWarning, match="Using the interpreter"):
+        evaluator = WrappedEvaluator(x + 1, [x], backend=backend)
+    assert evaluator.backend == "interpreter"
+    np.testing.assert_array_equal(evaluator.evaluate([[2, 3]]), [3, 4])
+
+
+def test_jit_fallback_when_the_first_evaluation_fails(monkeypatch):
+    # Symbolica can initialize the native kernel lazily during evaluation.
+    panic = type("PanicException", (BaseException,), {"__module__": "pyo3_runtime"})
+
+    class FailedJit:
+        def evaluate_complex(self, values):
+            raise panic("executable memory denied")
+
+    build = wrapped_eval._build
+    monkeypatch.setattr(wrapped_eval, "jit_supported", lambda: True)
+    monkeypatch.setattr(
+        wrapped_eval,
+        "_build",
+        lambda expressions, parameters, jit: (
+            FailedJit() if jit else build(expressions, parameters, False)
+        ),
+    )
+    x = S("lazy_jit_x")
+    evaluator = WrappedEvaluator(x**2, [x], backend="jit")
+    assert evaluator.backend == "jit"
+    with pytest.warns(RuntimeWarning, match="Using the interpreter"):
+        np.testing.assert_array_equal(evaluator.evaluate([[2, 3]]), [4, 9])
+    assert evaluator.backend == "interpreter"
 
 
 @pytest.mark.parametrize("subtract", [False, True])

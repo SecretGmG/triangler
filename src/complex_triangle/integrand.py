@@ -10,7 +10,7 @@ import numpy as np
 from .context import TriangleIntegrandContext, TriangleIntegrandEvaluator, norm
 from .integrand_builder import IntegrandBuilder
 from .origin import default_counterterm_origin
-from .wrapped_eval import WrappedEvaluator
+from .wrapped_eval import EvaluationBackend, WrappedEvaluator
 
 
 def _real_array(values, shape, description):
@@ -46,6 +46,7 @@ def triangle_integrand(
     subtraction_width: float | None = None,
     integrated_mask: Literal["exponential", "step"] = "exponential",
     integrated_width: float | None = None,
+    backend: EvaluationBackend | None = None,
     jit: bool | None = None,
 ) -> TriangleIntegrandEvaluator:
     """Build a callable for fixed masses and external kinematics.
@@ -68,6 +69,9 @@ def triangle_integrand(
 
     At `counterterm_origin` the callable returns the unsubtracted value when
     that term is enabled. The radial counterterms have no direction there.
+
+    Select `backend="compiled"` (default), `"jit"`, or `"interpreter"`.
+    An unavailable accelerated backend falls back to the interpreter.
     """
     mass_values = [complex(mass) for mass in masses]
     if len(mass_values) != 3:
@@ -126,5 +130,5 @@ def triangle_integrand(
     expression, parameters = _symbolic_integrand(
         counterterm_center == "origin", subtraction_mask == "disk", exponential
     )
-    evaluator = WrappedEvaluator(expression, parameters, jit=jit)
+    evaluator = WrappedEvaluator(expression, parameters, backend=backend, jit=jit)
     return TriangleIntegrandEvaluator(evaluator, context, absolute_momenta=True)

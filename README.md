@@ -28,9 +28,13 @@ The launcher installs the dependencies from `uv.lock`, including the published
 Symbolica wheel with its integrated OneLOop implementation. Symbolica's normal
 licensing requirements apply.
 
-Complex Triangle uses Symbolica's optimized interpreter when executable JIT memory is
-unavailable. `WrappedEvaluator(..., jit=False)` selects that mode explicitly;
-`jit=True` requires executable memory.
+Complex Triangle defaults to `backend="compiled"`, which uses [Symbolica's C++
+compiler path](https://symbolica.io/docs/python_api/Evaluator/) to build and load
+a shared library. The build runs in a temporary directory and the loaded
+evaluator is reused within the Python process. Choose `backend="jit"` for
+Symbolica's in-memory JIT or `backend="interpreter"` for its optimized interpreter.
+If the selected accelerated backend fails, the package warns and switches
+directly to the interpreter. Read `integrand.backend` for the active backend.
 
 ## Notebooks
 
@@ -124,7 +128,8 @@ Use `counterterm_center="origin"` to center the radial window at
 half-width at any pole imaginary part. Choose `integrated_mask="step"` for a
 step mask. Set `integrated_width` to override the Gaussian standard deviation
 or the step mask's half-width. Use `subtract=False` for the unsubtracted
-integrand and `jit=False` to select the optimized interpreter explicitly.
+integrand. The existing `jit=True` and `jit=False` arguments select JIT and the
+interpreter, respectively, when `backend` is omitted.
 
 Zero-width and massless propagators can be used for infrared-finite kinematics.
 At the single point `counterterm_origin`, the callable uses the unsubtracted
@@ -184,9 +189,9 @@ Expressions use native absolute values, conjugation and conditional branches.
 On-shell energies use a shared, non-inlined `FunctionDefinition`, so pole
 substitutions do not repeatedly expand the energy formula. Surfaces reuse
 immutable symbolic vectors. Symbolica
-optimizes expressions together, sharing repeated work; evaluators are cached
-in memory by expression and parameter order. There is no generated C++/shared
-library cache or working-directory-dependent compilation. Disabled terms are
+optimizes expressions together, sharing repeated work. Evaluators are cached
+in memory by expression, parameter order, and backend. Compiled builds use
+temporary files. Disabled terms are
 conditional so an irrelevant singular counterterm does not contaminate an
 unsubtracted evaluation. Complex fast-math is disabled to retain branch choices.
 

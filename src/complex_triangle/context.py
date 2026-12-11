@@ -188,6 +188,11 @@ class TriangleIntegrandEvaluator:
         self.context = context
         self._absolute_momenta = absolute_momenta
 
+    @property
+    def backend(self):
+        """Return the active evaluation backend."""
+        return self.evaluator.backend
+
     def eval(self, k):
         """
         evaluates the integrand at k
