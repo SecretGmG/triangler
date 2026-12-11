@@ -2,8 +2,13 @@
 
 from symbolica import Expression, FunctionDefinition, S
 
-ON_SHELL = S("triangler::on_shell")
-_mass, _x, _y, _z = S("triangler::mass", "triangler::x", "triangler::y", "triangler::z")
+ON_SHELL = S("complex_triangle::on_shell")
+_mass, _x, _y, _z = S(
+    "complex_triangle::mass",
+    "complex_triangle::x",
+    "complex_triangle::y",
+    "complex_triangle::z",
+)
 
 
 def function_definitions():

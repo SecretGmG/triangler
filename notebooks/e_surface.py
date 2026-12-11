@@ -41,7 +41,7 @@ def _(mo, run_study):
     import numpy as np
     import pyvista as pv
 
-    from triangler.plot_util import get_contour
+    from complex_triangle.plot_util import get_contour
 
     def e_surf(m1, m2, q, k):
         return (

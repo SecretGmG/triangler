@@ -35,7 +35,7 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
     from pathlib import Path
 
-    from triangler import triangle_integrand
+    from complex_triangle import triangle_integrand
 
     image_dir = Path(__file__).resolve().parents[1] / "images" / "gl_comp"
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -61,8 +61,8 @@ def _(mo, run_study):
 
     rng = RandomNumberGenerator(0, 0)
 
-    from triangler.context import spherical
-    from triangler.integrator import ComplexIntegrator
+    from complex_triangle.context import spherical
+    from complex_triangle.integrator import ComplexIntegrator
 
     ci = ComplexIntegrator(3)
     ctx.combined_integrand()

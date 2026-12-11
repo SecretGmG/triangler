@@ -10,9 +10,9 @@ def _():
     import matplotlib.pyplot as plt
     import numpy as np
 
-    from triangler import triangle_integrand
-    from triangler.context import spherical
-    from triangler.integrator import ComplexIntegrator
+    from complex_triangle import triangle_integrand
+    from complex_triangle.context import spherical
+    from complex_triangle.integrator import ComplexIntegrator
 
     return ComplexIntegrator, mo, np, plt, spherical, triangle_integrand
 

@@ -1,4 +1,4 @@
-# Triangler
+# Complex Triangle
 
 Numerical scalar triangle integrals with complex masses, using the Cross-Free
 Family representation and threshold subtraction. The study notebooks reproduce
@@ -18,7 +18,7 @@ The launcher installs the dependencies from `uv.lock`, including the published
 Symbolica wheel with its integrated OneLOop implementation. Symbolica's normal
 licensing requirements apply.
 
-Triangler uses Symbolica's optimized interpreter when executable JIT memory is
+Complex Triangle uses Symbolica's optimized interpreter when executable JIT memory is
 unavailable. `WrappedEvaluator(..., jit=False)` selects that mode explicitly;
 `jit=True` requires executable memory.
 
@@ -56,16 +56,16 @@ exports can take minutes. Figures are written to the repository's `images/`
 directory, independently of the working directory.
 
 The notebook launcher installs the notebook and visualization extras. Install
-`triangler[plotting]` if you only need the package's Matplotlib helpers.
+`complex-triangle[plotting]` if you only need the package's Matplotlib helpers.
 
 ## Python API
 
 From a checkout, install the numerical package with `python -m pip install .`.
 It requires NumPy and Symbolica. For a Python 3.12+ project using uv, run
-`uv add /path/to/triangler`.
+`uv add /path/to/checkout`.
 
 ```python
-from triangler import triangle_integrand
+from complex_triangle import triangle_integrand
 
 integrand = triangle_integrand(
     masses=[0.4 - 0.04j] * 3,
@@ -106,8 +106,8 @@ require a separate treatment.
 The same callable works with the package's VEGAS integrator.
 
 ```python
-from triangler.context import spherical
-from triangler.integrator import ComplexIntegrator
+from complex_triangle.context import spherical
+from complex_triangle.integrator import ComplexIntegrator
 
 result = ComplexIntegrator(3).integrate(integrand, spherical, 10, 3000)
 print(result)
@@ -116,7 +116,7 @@ print(integrand.context.get_reference())
 
 For explicit external four-momenta or custom symbolic expressions, use
 `TriangleIntegrandContext` and `TriangleIntegrandEvaluator` from
-`triangler.context`. `IntegrandBuilder` exposes centered and sliver regions,
+`complex_triangle.context`. `IntegrandBuilder` exposes centered and sliver regions,
 Gaussian and step masks, complex-distance bounds, and per-sample threshold
 checks. `builder.components()` returns the three expressions for joint evaluation.
 
@@ -138,7 +138,7 @@ and `rsd()`.
 
 ## Reference integrals
 
-`triangler.reference` uses [`symbolica.community.hepkit.oneloop`](https://symbolica.io/docs/python_api/community/hepkit/oneloop/)
+`complex_triangle.reference` uses [`symbolica.community.hepkit.oneloop`](https://symbolica.io/docs/python_api/community/hepkit/oneloop/)
 from the published Symbolica package.
 Inputs are squared real invariants and squared complex masses with nonpositive
 imaginary parts. Coefficients are ordered finite, simple pole, double pole.

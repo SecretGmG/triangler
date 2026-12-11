@@ -35,7 +35,7 @@ def _(mo, run_study):
     mo.stop(not run_study.value)
     from pathlib import Path
 
-    from triangler import triangle_integrand
+    from complex_triangle import triangle_integrand
 
     image_dir = Path(__file__).resolve().parents[1] / "images" / "small_width"
     image_dir.mkdir(parents=True, exist_ok=True)
@@ -88,8 +88,8 @@ def _(mo, run_study):
 
     rng = RandomNumberGenerator(0, 0)
 
-    from triangler.context import spherical
-    from triangler.integrator import ComplexIntegrator
+    from complex_triangle.context import spherical
+    from complex_triangle.integrator import ComplexIntegrator
 
     def integrate_over_masses(masses, triangle, title, epochs=100, steps=500):
         results = []
@@ -133,7 +133,7 @@ def _(mo, run_study):
     ref = reference_over_masses(ref_masses)
     ref_same_x = reference_over_masses(sample_masses)
 
-    from triangler.plot_util import plot_complex_integration_with_ref
+    from complex_triangle.plot_util import plot_complex_integration_with_ref
 
     fig = plot_complex_integration_with_ref(
         centered_res, ref_same_x, sample_gammas, ref, ref_gammas

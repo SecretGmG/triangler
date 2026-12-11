@@ -43,7 +43,7 @@ def _(mo, run_study):
     import pyvista as pv
     from matplotlib.animation import FuncAnimation
 
-    from triangler.plot_util import get_contour, plot_complex_plane
+    from complex_triangle.plot_util import get_contour, plot_complex_plane
 
     mo.output.append(
         mo.md(

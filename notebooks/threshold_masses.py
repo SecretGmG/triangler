@@ -42,16 +42,16 @@ def _(mo, run_study):
     from matplotlib import pyplot as plt
     from symbolica import RandomNumberGenerator
 
-    from triangler.context import (
+    from complex_triangle.context import (
         TriangleIntegrandContext,
         TriangleIntegrandEvaluator,
         norm,
         spherical,
     )
-    from triangler.integrand_builder import IntegrandBuilder
-    from triangler.integrator import ComplexIntegrator
-    from triangler.plot_util import plot_complex_integration_with_ref
-    from triangler.wrapped_eval import WrappedEvaluator
+    from complex_triangle.integrand_builder import IntegrandBuilder
+    from complex_triangle.integrator import ComplexIntegrator
+    from complex_triangle.plot_util import plot_complex_integration_with_ref
+    from complex_triangle.wrapped_eval import WrappedEvaluator
 
     ctx = TriangleIntegrandContext()
 

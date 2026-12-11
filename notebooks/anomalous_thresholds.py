@@ -44,15 +44,15 @@ def _(mo, run_study):
     # do this to trigger the banner here so it doesn't get in the way later
     import symbolica as sb
 
-    from triangler.context import (
+    from complex_triangle.context import (
         ThresholdFinder,
         TriangleIntegrandContext,
         TriangleIntegrandEvaluator,
         spherical,
     )
-    from triangler.integrand_builder import IntegrandBuilder
-    from triangler.integrator import ComplexIntegrator
-    from triangler.wrapped_eval import WrappedEvaluator
+    from complex_triangle.integrand_builder import IntegrandBuilder
+    from complex_triangle.integrator import ComplexIntegrator
+    from complex_triangle.wrapped_eval import WrappedEvaluator
 
     rng = sb.RandomNumberGenerator(42, 0)
 

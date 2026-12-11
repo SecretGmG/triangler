@@ -4,7 +4,7 @@ import time
 import numpy as np
 import symbolica as sb
 
-from triangler.runtime import jit_supported
+from complex_triangle.runtime import jit_supported
 
 
 class HomotopySystem:

@@ -2,18 +2,18 @@ import numpy as np
 import pytest
 from symbolica import Expression, N, S
 
-from triangler import triangle_integrand
-from triangler.context import (
+from complex_triangle import triangle_integrand
+from complex_triangle.context import (
     TriangleIntegrandContext,
     TriangleIntegrandEvaluator,
     spherical,
 )
-from triangler.integrand_builder import IntegrandBuilder
-from triangler.integrator import ComplexIntegrator
-from triangler.runtime import jit_supported
-from triangler.symbolic import IMAG, REAL, THETA
-from triangler.symbolica_vectors import SymbolicaLorenzVec, SymbolicaVec
-from triangler.wrapped_eval import WrappedEvaluator
+from complex_triangle.integrand_builder import IntegrandBuilder
+from complex_triangle.integrator import ComplexIntegrator
+from complex_triangle.runtime import jit_supported
+from complex_triangle.symbolic import IMAG, REAL, THETA
+from complex_triangle.symbolica_vectors import SymbolicaLorenzVec, SymbolicaVec
+from complex_triangle.wrapped_eval import WrappedEvaluator
 
 
 def test_vectors():

@@ -1,10 +1,10 @@
 import numpy as np
 import pytest
 
-from triangler import triangle_integrand
-from triangler.context import spherical
-from triangler.integrator import ComplexIntegrator
-from triangler.reference import (
+from complex_triangle import triangle_integrand
+from complex_triangle.context import spherical
+from complex_triangle.integrator import ComplexIntegrator
+from complex_triangle.reference import (
     TO_FEYNMAN,
     triangle_coefficients,
     triangle_expressions,
@@ -53,12 +53,12 @@ def test_public_integrand_at_zero_width_matches_reference(masses, invariants):
 
 @pytest.mark.parametrize("subtracted", [False, True])
 def test_triangle_numerical_integral_matches_reference(subtracted):
-    from triangler.context import (
+    from complex_triangle.context import (
         TriangleIntegrandContext,
         TriangleIntegrandEvaluator,
     )
-    from triangler.integrand_builder import IntegrandBuilder
-    from triangler.wrapped_eval import WrappedEvaluator
+    from complex_triangle.integrand_builder import IntegrandBuilder
+    from complex_triangle.wrapped_eval import WrappedEvaluator
 
     ctx = TriangleIntegrandContext(
         masses=[(0.4 - 0.1j) if subtracted else (2 - 0.1j)] * 3
