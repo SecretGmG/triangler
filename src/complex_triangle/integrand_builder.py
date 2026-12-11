@@ -76,31 +76,19 @@ class IntegrandBuilder:
     ]
 
     def get_args(self):
-        """
-        returns all the arguments of the integrand as a list
-        [a, b, c, radius, max_imag_root, max_eta_min, mask_width,
-         m0, m1, m2, q0(4), q1(4), q2(4), k(3)]
-        where:
-         - radius is the radius of the threshold subtraction region
-         - a, b, c are the factors of the integral, the counterterm and the radially integrated counterterm
-         - m0, m1, m2 are the internal masses
-         - q0, q1, q2 are the internal 4-momenta offsets
-         - k is the argument of the integrand (3-momentum)
-        """
-        return (
-            [
-                self.a,
-                self.b,
-                self.c,
-                self.subtraction_radius,
-                self.max_imag_root,
-                self.max_eta_min,
-                self.mask_width,
-            ]
-            + self.masses
-            + self.qs
-            + [self.k]
-        )
+        """Return the symbolic coefficients, widths, masses, offsets and momentum."""
+        return [
+            self.a,
+            self.b,
+            self.c,
+            self.subtraction_radius,
+            self.max_imag_root,
+            self.max_eta_min,
+            self.mask_width,
+            *self.masses,
+            *self.qs,
+            self.k,
+        ]
 
     @lru_cache(maxsize=512)
     def ose(self, i: int, k: SymbolicaVec):
@@ -246,63 +234,61 @@ class IntegrandBuilder:
             center += Expression.I * IMAG(r_star)
         return center
 
-    def combined_counterterms(self):
-        """
-        returns the counterterm of the integrand at self.k
-        """
-        ct = N(0)
+    def _sum_over_poles(self, contribution):
+        """Apply the same surface and radial-origin guards to both counterterms."""
+        total = N(0)
         for i, j in self.counterterm_eta_indices:
-            surface = N(0)
-            for factor, r_star in self.e_surf_counterterm(i, j):
-                center = self._subtraction_center(r_star)
-                distance = (
-                    self.r
-                    if self.center_counterterm_region_at_origin
-                    and not self.use_complex_dist
-                    else (self.r - center).abs()
-                )
-                surface += Expression.IF(
-                    THETA(self.subtraction_radius - distance),
-                    factor * (r_star / self.r) ** N(2) / (self.r - r_star),
-                    0,
-                )
-            ct += Expression.IF(self._surface_selector(i, j), surface, 0)
-        # The radial direction is undefined at this single point.
-        return Expression.IF(self.r, ct, 0)
+            surface = sum(
+                (
+                    contribution(factor, pole)
+                    for factor, pole in self.e_surf_counterterm(i, j)
+                ),
+                N(0),
+            )
+            total += Expression.IF(self._surface_selector(i, j), surface, 0)
+        return Expression.IF(self.r, total, 0)
+
+    def combined_counterterms(self):
+        """Return the local counterterm in the subtraction window."""
+
+        def contribution(factor, pole):
+            center = self._subtraction_center(pole)
+            distance = (
+                self.r
+                if self.center_counterterm_region_at_origin
+                and not self.use_complex_dist
+                else (self.r - center).abs()
+            )
+            return Expression.IF(
+                THETA(self.subtraction_radius - distance),
+                factor * (pole / self.r) ** 2 / (self.r - pole),
+                0,
+            )
+
+        return self._sum_over_poles(contribution)
 
     def integrated_counterterm(self):
-        """
-        returns the radially integrated counterterm along the direction self.k_hat
-        """
-        ct = N(0)
-        for i, j in self.counterterm_eta_indices:
-            surface = N(0)
-            for factor, r_star in self.e_surf_counterterm(i, j):
-                window_center = self._subtraction_center(r_star)
-                center = REAL(window_center)
-                half_width_squared = (
-                    self.subtraction_radius**2 - IMAG(window_center) ** 2
-                )
-                half_width = (
-                    half_width_squared.sqrt()
-                    if self.use_complex_dist
-                    else self.subtraction_radius
-                )
-                offset = center - r_star
-                integrated = (offset + half_width).log() - (offset - half_width).log()
+        """Integrate the local pole term and smear it with the selected mask."""
+        smear = exp_mask if self.smooth_mask else theta_mask
 
-                if self.smooth_mask:
-                    mask = exp_mask(self.r, center, self.mask_width)
-                else:
-                    mask = theta_mask(self.r, center, self.mask_width)
+        def contribution(factor, pole):
+            window_center = self._subtraction_center(pole)
+            center = REAL(window_center)
+            half_width_squared = self.subtraction_radius**2 - IMAG(window_center) ** 2
+            half_width = (
+                half_width_squared.sqrt()
+                if self.use_complex_dist
+                else self.subtraction_radius
+            )
+            offset = center - pole
+            integrated = (offset + half_width).log() - (offset - half_width).log()
+            return Expression.IF(
+                THETA(half_width_squared),
+                factor * pole**2 * integrated * smear(self.r, center, self.mask_width),
+                0,
+            )
 
-                surface += Expression.IF(
-                    THETA(half_width_squared),
-                    factor * r_star ** N(2) * integrated * mask,
-                    0,
-                )
-            ct += Expression.IF(self._surface_selector(i, j), surface, 0)
-        return Expression.IF(self.r, ct, 0)
+        return self._sum_over_poles(contribution)
 
     def combined_result(self):
         """

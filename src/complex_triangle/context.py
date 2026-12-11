@@ -1,6 +1,5 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import wraps
 
 import numpy as np
 
@@ -8,24 +7,8 @@ from .integrand_builder import IntegrandBuilder
 from .wrapped_eval import WrappedEvaluator
 
 
-def _preserve_coefficients(method):
-    """Keep diagnostic plots from changing subsequent integrations."""
-
-    @wraps(method)
-    def wrapped(self, *args, **kwargs):
-        previous = self.context.a, self.context.b, self.context.c
-        try:
-            return method(self, *args, **kwargs)
-        finally:
-            self.context.a, self.context.b, self.context.c = previous
-
-    return wrapped
-
-
 def norm(v):
-    """
-    computes the minkowski norm
-    """
+    """Return the squared Minkowski norm in the (+, -, -, -) convention."""
     return v[0] ** 2 - (v[1:] ** 2).sum()
 
 
@@ -53,10 +36,11 @@ def hemispherical(xs):
     return v, jac
 
 
-def spherical(xs):
+def spherical(xs, *, origin=None):
     """
     transform sample points from [0,1)^3 to R^3 parameterized hemispherically
     xs: (N,3) array with values in [0,1)
+    origin: optional Cartesian center of the radial parametrization
     Returns:
         v: (N,3) Cartesian coordinates
         jac: (N,) Jacobian for Monte Carlo integration (dV / d(u1,u2,u3))
@@ -69,7 +53,10 @@ def spherical(xs):
     v, h_jac = hemispherical(xs[:, 0:2])
 
     jac = r_jac * r**2 * h_jac
-    return r[:, None] * v, jac
+    points = r[:, None] * v
+    if origin is not None:
+        points += origin
+    return points, jac
 
 
 @dataclass
@@ -97,71 +84,44 @@ class TriangleIntegrandContext:
     c: float = 1.0
 
     def only_integrated_counterterm(self):
-        self.a = 0
-        self.b = 0
-        self.c = 1
+        self.a, self.b, self.c = 0, 0, 1
 
     def only_unsubtracted(self):
-        self.a = 1
-        self.b = 0
-        self.c = 0
+        self.a, self.b, self.c = 1, 0, 0
 
     def only_counterterm(self):
-        self.a = 0
-        self.b = -1
-        self.c = 0
+        self.a, self.b, self.c = 0, -1, 0
 
     def combined_integrand(self):
-        self.a = 1
-        self.b = 1
-        self.c = 1
+        self.a, self.b, self.c = 1, 1, 1
 
     def combined_integrand_without_integrated_counterterm(self):
-        self.a = 1
-        self.b = 1
-        self.c = 0
+        self.a, self.b, self.c = 1, 1, 0
 
     def get_qs(self):
-        """
-        returns the loop momenta offset arguments of the integrand as a list
-        """
-        qs = [
-            -self.origin + self.p1,
-            -self.origin + np.zeros_like(self.p1),
-            -self.origin - self.p2,
-        ]
-
-        return qs
+        """Return the three propagator offsets in the shifted loop coordinates."""
+        return [self.p1 - self.origin, -self.origin, -self.p2 - self.origin]
 
     def get_ordered_qs_and_masses(self):
-        """
-        returns masses and qs ordered by q0
-        to conform to the expected ordering of the integrand
-        """
-
+        """Return offsets sorted by energy, with masses in the same order."""
         return zip(
             *sorted(zip(self.get_qs(), self.masses, strict=True), key=lambda q: q[0][0])
         )
 
     def get_args(self):
-        """
-        returns the arguments of the integrand (except for the k argument) as a list
-        """
-        ordered_qs, ordered_masses = self.get_ordered_qs_and_masses()
-
-        return (
-            [
-                self.a,
-                self.b,
-                self.c,
-                self.subtraction_width,
-                self.max_imag_root_part,
-                self.max_eta_min,
-                self.mask_width,
-            ]
-            + list(ordered_masses)
-            + list(ordered_qs)
-        )
+        """Return the numerical arguments preceding the loop momentum."""
+        offsets, masses = self.get_ordered_qs_and_masses()
+        return [
+            self.a,
+            self.b,
+            self.c,
+            self.subtraction_width,
+            self.max_imag_root_part,
+            self.max_eta_min,
+            self.mask_width,
+            *masses,
+            *offsets,
+        ]
 
     def get_reference(self) -> complex:
         """
@@ -237,22 +197,22 @@ class TriangleIntegrandEvaluator:
             raise ValueError("Momentum must have a final axis of length 3.")
         if self._absolute_momenta:
             k = k - self.context.origin[1:]
-        shape = k.shape[:-1]
-        return self.evaluator.evaluate(
-            self.context.get_args() + [k.reshape(-1, 3)]
-        ).reshape(shape)
+        return self._eval_local(k)
+
+    def _eval_local(self, k, coefficients=None):
+        args = self.context.get_args()
+        if coefficients is not None:
+            args[:3] = coefficients
+        return self.evaluator.evaluate([*args, k.reshape(-1, 3)]).reshape(k.shape[:-1])
 
     def __call__(self, k):
         """Evaluate at one momentum or an array of momenta."""
         return self.eval(k)
 
-    @_preserve_coefficients
     def plot_threshold_subtraction(
         self, x_lim, y_lim, x_axis: int = 0, y_axis: int = 1, res=200, clip=100
     ):
-        """
-        Visualizes the threshold subtraction procedure to successfully visualize the thresholds a clip value may be provided, which clips the function at the percentile of the given clip value
-        """
+        """Plot cuts through the radial origin, optionally clipping by percentile."""
         import matplotlib.pyplot as plt
 
         from .plot_util import plot_complex, plot_complex_plane
@@ -277,25 +237,24 @@ class TriangleIntegrandEvaluator:
 
         _, axes = plt.subplots(2, 3, height_ratios=[3, 2], figsize=(20, 10))
         modes = (
-            ("Unsubtracted integrand", self.context.only_unsubtracted, True),
-            ("Counterterm", self.context.only_counterterm, True),
-            (
-                "Subtracted integrand",
-                self.context.combined_integrand_without_integrated_counterterm,
-                False,
-            ),
+            ("Unsubtracted integrand", (1, 0, 0), True),
+            ("Counterterm", (0, -1, 0), True),
+            ("Subtracted integrand", (1, 1, 0), False),
         )
-        for (top, bottom), (title, configure, clip_values) in zip(
+        for (top, bottom), (title, coefficients, clip_values) in zip(
             axes.T, modes, strict=True
         ):
-            configure()
-            values = (self(ks_plane) * ks_plane_jac).reshape(res, res)
+            values = (self._eval_local(ks_plane, coefficients) * ks_plane_jac).reshape(
+                res, res
+            )
             if clip_values:
                 values = clip_abs(values, clip)
             plot_complex_plane(xs_plane, values, ax=top)
             top.set(title=title, xlabel=axis_labels[x_axis], ylabel=axis_labels[y_axis])
 
-            plot_complex(x, self(ks_line) * ks_line_jac, ax=bottom)
+            plot_complex(
+                x, self._eval_local(ks_line, coefficients) * ks_line_jac, ax=bottom
+            )
             bottom.set(xlabel=axis_labels[x_axis], ylabel="Integrand")
             bottom.legend()
 
@@ -365,34 +324,20 @@ class TriangleIntegrandEvaluator:
         plot_complex_plane(xs, val, ax)
 
 
-def clip_abs(x, clip):
-    return (
-        x
-        * np.clip(np.abs(x), None, np.percentile(np.abs(x), clip))
-        / (np.abs(x) + 1e-10)
-    )
+def clip_abs(values, percentile):
+    magnitudes = np.abs(values)
+    finite = np.isfinite(magnitudes)
+    if not finite.any():
+        return values
+    limit = np.percentile(magnitudes[finite], percentile)
+    clipped = finite & (magnitudes > limit)
+    result = values.copy()
+    result[clipped] *= limit / magnitudes[clipped]
+    return result
 
 
 class ThresholdFinder:
-    """
-    Initialize the ThresholdFinder.
-
-    Builds integrand evaluators for two selected eta-radius roots and binds
-    them to the provided evaluation context.
-
-    Parameters
-    ----------
-    ctx
-        Evaluation context whose state is modified during threshold search.
-    eta_a : tuple[int, int], optional
-        Indices passed to IntegrandBuilder.eta_radius_roots for surface A.
-    eta_b : tuple[int, int], optional
-        Indices passed to IntegrandBuilder.eta_radius_roots for surface B.
-    root_a : int, optional
-        Which root to select from the eta_a root list.
-    root_b : int, optional
-        Which root to select from the eta_b root list.
-    """
+    """Find where two selected radial roots coincide in a kinematic scan."""
 
     def __init__(self, ctx, eta_a=(0, 1), eta_b=(0, 2), root_a=0, root_b=1):
         ib = IntegrandBuilder()
@@ -412,6 +357,22 @@ class ThresholdFinder:
     def get_root_b(self) -> float:
         return float(self.b_eval([0, 0, 1]).real)
 
+    def find_origin(
+        self, parameter: Callable[[float], None], lower_bound: float, upper_bound: float
+    ) -> tuple[float, np.ndarray]:
+        """Return the scan parameter and Cartesian origin at the Appendix C contact.
+
+        Choose the two facing roots along the z-axis in a real-mass scan.
+        Reuse the returned origin for every kinematic point in the scan.
+        """
+        threshold = self.find_threshold(parameter, lower_bound, upper_bound)
+        if threshold is None:
+            raise ValueError(
+                "The selected E-surface roots did not meet in the bracket."
+            )
+        origin = self.ctx.origin[1:] + np.array([0, 0, self.get_root_a()])
+        return threshold, origin
+
     def find_threshold(
         self,
         parameter: Callable[[float], None],
@@ -420,38 +381,15 @@ class ThresholdFinder:
         max_iter: int = 1000,
         tol: float = 1e-10,
     ) -> float | None:
-        """
-        Find a parameter value where the two roots coincide using bisection.
+        """Bisect a bracket where the difference between the two roots changes sign.
 
-        Performs a binary search over the given parameter interval to find a
-        value for which get_root_a() == get_root_b(). The supplied callable is
-        assumed to mutate the internal context accordingly.
-
-        Monotonicity of both roots is assumed, but their direction is not; the
-        method automatically determines whether the solution is bracketed.
-
-        Parameters
-        ----------
-        parameter : Callable[[float], None]
-            Function that applies a parameter value to the context.
-        lower_bound : float
-            Lower end of the search interval.
-        upper_bound : float
-            Upper end of the search interval.
-        max_iter : int, optional
-            Maximum number of bisection iterations.
-        tol : float, optional
-            Absolute tolerance for convergence in root difference or interval size.
-
-        Returns
-        -------
-        float or None
-            Parameter value at which the two roots coincide, or None if no
-            bracketing solution exists or convergence fails.
+        The callback updates the context at each trial. On success the context is
+        left at the returned parameter. Return None if there is no bracket or
+        the iteration limit is reached.
         """
 
         def eval_diff(x: float) -> float:
-            _ = parameter(x)
+            parameter(x)
             return self.get_root_a() - self.get_root_b()
 
         f_low = eval_diff(lower_bound)
@@ -471,7 +409,6 @@ class ThresholdFinder:
 
         lo, hi = lower_bound, upper_bound
         f_lo = f_low
-        mid = 0.5 * (lo + hi)
         for _ in range(max_iter):
             mid = 0.5 * (lo + hi)
             f_mid = eval_diff(mid)

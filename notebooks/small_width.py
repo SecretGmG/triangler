@@ -135,59 +135,30 @@ def _(mo, run_study):
 
     from complex_triangle.plot_util import plot_complex_integration_with_ref
 
-    fig = plot_complex_integration_with_ref(
-        centered_res, ref_same_x, sample_gammas, ref, ref_gammas
-    )
-    fig.get_axes()[-1].set_xscale("log")
-    fig.get_axes()[-1].set_xlabel("$\\gamma$")
-    plt.gca().invert_xaxis()
-    plt.savefig(f"{image_dir}/integration_centered.png", dpi=300)
-    mo.output.append(plt.gcf())
-    plt.close()
+    for name, results in (
+        ("centered", centered_res),
+        ("uncentered", uncentered_res),
+        ("variable", variable_res),
+        ("unsubtracted", unsubtracted_res),
+    ):
+        fig = plot_complex_integration_with_ref(
+            results, ref_same_x, sample_gammas, ref, ref_gammas
+        )
+        axis = fig.axes[-1]
+        axis.set(xscale="log", xlabel=r"$\gamma$")
+        axis.invert_xaxis()
+        fig.savefig(image_dir / f"integration_{name}.png", dpi=300)
+        mo.output.append(fig)
+        plt.close(fig)
 
-    fig = plot_complex_integration_with_ref(
-        uncentered_res, ref_same_x, sample_gammas, ref, ref_gammas
-    )
-    fig.get_axes()[-1].set_xscale("log")
-    fig.get_axes()[-1].set_xlabel("$\\gamma$")
-    plt.gca().invert_xaxis()
-    plt.savefig(f"{image_dir}/integration_uncentered.png", dpi=300)
-    mo.output.append(plt.gcf())
-    plt.close()
-
-    fig = plot_complex_integration_with_ref(
-        variable_res, ref_same_x, sample_gammas, ref, ref_gammas
-    )
-    fig.get_axes()[-1].set_xscale("log")
-    fig.get_axes()[-1].set_xlabel("$\\gamma$")
-    plt.gca().invert_xaxis()
-    plt.savefig(f"{image_dir}/integration_variable.png", dpi=300)
-    mo.output.append(plt.gcf())
-    plt.close()
-
-    fig = plot_complex_integration_with_ref(
-        unsubtracted_res, ref_same_x, sample_gammas, ref, ref_gammas
-    )
-    fig.get_axes()[-1].set_xscale("log")
-    fig.get_axes()[-1].set_xlabel("$\\gamma$")
-    plt.gca().invert_xaxis()
-    plt.savefig(f"{image_dir}/integration_unsubtracted.png", dpi=300)
-    mo.output.append(plt.gcf())
-    plt.close()
-
-    plt.scatter(
-        sample_gammas,
-        [r.rsd() for r in unsubtracted_res],
-        label="without subtraction",
-        marker="o",
-    )
-    plt.scatter(
-        sample_gammas, [r.rsd() for r in centered_res], label="centered", marker="x"
-    )
-    plt.scatter(
-        sample_gammas, [r.rsd() for r in uncentered_res], label="sliver", marker="."
-    )
-    # plt.scatter(sample_gammas, [r.rsd() for r in variable_res],  label = 'variable', marker='*')
+    for results, label, marker in (
+        (unsubtracted_res, "without subtraction", "o"),
+        (centered_res, "centered", "x"),
+        (uncentered_res, "sliver", "."),
+    ):
+        plt.scatter(
+            sample_gammas, [r.rsd() for r in results], label=label, marker=marker
+        )
     plt.xscale("log")
     plt.gca().invert_xaxis()
     plt.yscale("log")

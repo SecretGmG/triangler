@@ -122,6 +122,38 @@ def test_public_integrand_with_custom_center_and_masks():
     )
 
 
+def test_explicit_center_of_momentum_vectors_match_invariants():
+    masses = [0.4 - 0.04j] * 3
+    canonical = triangle_integrand(masses, invariants=(1, 3, 8), jit=False)
+    momenta = np.stack([canonical.context.p1, canonical.context.p2])
+    direct = triangle_integrand(masses, momenta=momenta, jit=False)
+    points = [[0.2, 0.3, 0.4], [0.4, -0.7, 1.2]]
+    np.testing.assert_allclose(direct(points), canonical(points), rtol=1e-12)
+    np.testing.assert_array_equal(direct.context.origin, canonical.context.origin)
+
+    shifted = triangle_integrand(
+        masses, momenta=momenta, counterterm_origin=[0.4, -0.2, 0.3], jit=False
+    )
+    momenta[:] = 0
+    np.testing.assert_array_equal(shifted.context.p1, canonical.context.p1)
+    np.testing.assert_array_equal(shifted.context.p2, canonical.context.p2)
+    np.testing.assert_array_equal(shifted.context.origin, [0.0, 0.4, -0.2, 0.3])
+
+
+@pytest.mark.parametrize(
+    "inputs, message",
+    [
+        ({}, "exactly one"),
+        ({"invariants": (1, 3, 8), "momenta": np.zeros((2, 4))}, "exactly one"),
+        ({"momenta": np.zeros((3, 4))}, "two real four-vectors"),
+        ({"momenta": np.full((2, 4), np.inf)}, "finite components"),
+    ],
+)
+def test_public_integrand_rejects_invalid_kinematics(inputs, message):
+    with pytest.raises(ValueError, match=message):
+        triangle_integrand([0.4] * 3, **inputs)
+
+
 @pytest.mark.parametrize("imag", [0.8, 1.0, 1.2])
 def test_disk_window_and_gaussian_addback(monkeypatch, imag):
     builder = IntegrandBuilder()
@@ -238,10 +270,14 @@ def test_spherical_jacobian():
         / (2 * step)
         for i in range(3)
     ]
-    _, jacobian = spherical(x)
+    points, jacobian = spherical(x)
     assert abs(np.linalg.det(np.column_stack(columns))) == pytest.approx(
         jacobian[0], rel=1e-8
     )
+    origin = [2.0, -1.0, 0.5]
+    shifted, shifted_jacobian = spherical(x, origin=origin)
+    np.testing.assert_array_equal(shifted, points + origin)
+    np.testing.assert_array_equal(shifted_jacobian, jacobian)
 
 
 def test_disabled_singular_counterterms_are_not_evaluated():

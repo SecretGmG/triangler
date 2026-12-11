@@ -56,7 +56,8 @@ def _(mo, run_study):
 
     rng = sb.RandomNumberGenerator(42, 0)
 
-    ctx = TriangleIntegrandContext()
+    real_masses = [172.52, 4.18, 172.52]
+    ctx = TriangleIntegrandContext(masses=real_masses)
 
     ib = IntegrandBuilder()
     ib.center_counterterm_region_at_origin = False
@@ -72,27 +73,20 @@ def _(mo, run_study):
     IMAG = 0
 
     def set_anomalous_configuration(p2):
-        s = 350**2  # GeV
-        p12 = 120**2  # GeV
-        top_mass = 172.52 - 1j * IMAG  # GeV
-        bottom_mass = 4.18 - 1j * IMAG  # GeV
-        ctx.masses = [top_mass, bottom_mass, top_mass]  # type : ignore
-        ctx.set_external_momenta(p12, p2**2, s)
+        ctx.set_external_momenta(120**2, p2**2, 350**2)
 
     finder = ThresholdFinder(ctx, (0, 1), (0, 2), 0, 1)
-    AT = finder.find_threshold(set_anomalous_configuration, 190, 210)
-    if AT is None:
-        raise ValueError("No anomalous threshold was found between 190 and 210 GeV.")
-    ORIGIN = finder.get_root_a()
+    AT, origin = finder.find_origin(set_anomalous_configuration, 190, 210)
 
     mo.output.append(
         mo.md(
             f"**Anomalous threshold** {AT:.6g} GeV  ·  "
-            f"**Radial origin along z** {ORIGIN:.6g} GeV"
+            f"**Radial origin along z** {origin[2]:.6g} GeV"
         )
     )
 
-    ctx.origin = np.array([0, 0, 0, ORIGIN])
+    ctx.origin[1:] = origin
+    ctx.masses = [mass - 1j * IMAG for mass in real_masses]
     set_anomalous_configuration(AT - 0.1)
 
     def plot_scan(samples, reference_grid, title, filename, *, rotation=0):

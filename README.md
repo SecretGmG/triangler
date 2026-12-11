@@ -1,9 +1,19 @@
 # Complex Triangle
 
-Numerical scalar triangle integrals with complex masses, using the Cross-Free
-Family representation and threshold subtraction. The study notebooks reproduce
-the calculations for *Regularising complex-valued thresholds in numerical
-integration of loop integrals*.
+Numerical evaluation of scalar triangle integrals with complex masses using
+the Cross-Free Family (CFF) representation. The implementation and studies
+accompany Cedric Sigrist's thesis, [*Regularizing complex-valued thresholds in
+numerical integration of loop integrals*](docs/thesis.pdf) (February 2026).
+
+## Method
+
+The CFF representation (§2.2) expresses the triangle as a spatial loop
+integral. The zeros of the energy denominators are the **E-surfaces** (§3).
+Along each radial line `k = k₀ + r k̂`, the evaluator finds the complex
+threshold poles `r*`, subtracts their local pole terms, and adds back the
+analytic radial integral of the counterterms (§4). The returned integrand is
+the combined expression in Eq. (4.25), ready for numerical integration over
+the spatial loop momentum.
 
 ## Setup
 
@@ -28,17 +38,17 @@ All notebooks are plain Python marimo apps; Jupyter is no longer required.
 
 Suggested tour:
 
-| Notebook | What to explore |
-| --- | --- |
-| `triangle.py` | Start here: reactive mass/width controls, integrand plot and numerical/reference comparison. |
-| `thresh.py` | Quick one-dimensional examples of poles and local counterterm subtraction. |
-| `e_surface.py` | The three-dimensional geometry of a threshold surface. |
-| `small_width.py` | How subtraction performs as the imaginary mass approaches zero. |
-| `threshold_masses.py` | Mass scans and threshold-check strategies. |
-| `anomalous_thresholds.py` | More challenging threshold kinematics. |
-| `gl_comp.py` | Comparison of subtraction and integration choices. |
-| `newton_method.py` | Root finding in the complex plane and animation frames. |
-| `presentation.py` | Full thesis walkthrough with derivations and animations. |
+| Notebook | What to explore | Thesis |
+| --- | --- | --- |
+| [triangle.py](notebooks/triangle.py) | Interactive triangle integrand and OneLOop comparison | §§4–5 |
+| [thresh.py](notebooks/thresh.py) | One-dimensional poles and local counterterms | §4.1 |
+| [e_surface.py](notebooks/e_surface.py) | Three-dimensional E-surface geometry | §3.3, Fig. 3.1 |
+| [small_width.py](notebooks/small_width.py) | Subtraction as the imaginary part of the mass approaches zero | §6.1 |
+| [threshold_masses.py](notebooks/threshold_masses.py) | E-surface existence checks across a real-mass scan | §§3.1.1, 6.2 |
+| [anomalous_thresholds.py](notebooks/anomalous_thresholds.py) | Contact of two E-surfaces and the anomalous-threshold scan | Appendix C |
+| [gl_comp.py](notebooks/gl_comp.py) | Additional comparison of subtraction choices | §4 |
+| [newton_method.py](notebooks/newton_method.py) | Newton basins for complex radial roots | Appendix D |
+| [presentation.py](notebooks/presentation.py) | Walkthrough of the derivations and geometry | §§2–4 |
 
 Browse all notebooks with `bash scripts/notebooks.sh`. The launcher releases
 a kernel 30 seconds after its browser tab disconnects, so closed notebooks do not retain a
@@ -76,20 +86,38 @@ print(integrand([[0.2, 0.3, 0.4], [0.4, -0.7, 1.2]]))
 ```
 
 Supply three propagator masses before squaring and the squared invariants
-`(p1², p2², (p1 + p2)²)` for a valid center-of-momentum configuration. The
-input momenta are Cartesian spatial vectors with shape `(..., 3)`. The
-complex output has shape `(...,)` and represents the integrand with respect to
-`d³k`, so include the Jacobian when changing variables. The callable accepts
-momenta in the original loop routing even when you set a custom
-`counterterm_origin=(x, y, z)` for its radial directions.
+`(p1², p2², (p1 + p2)²)` to construct kinematics in the center-of-momentum
+frame. To use a specific frame, supply the two independent external
+four-momenta as `momenta=(p1, p2)` instead. Each has components
+`(E, px, py, pz)`, and the third external momentum is fixed by momentum
+conservation.
 
-The default local subtraction window follows the real part of each radial
-pole `r_star`. The default `subtraction_width` is half the center-of-momentum
-energy, `sqrt((p1 + p2)²) / 2`. With `subtraction_mask="disk"`, the half-width is
+```python
+integrand = triangle_integrand(
+    masses=[0.6 - 0.03j] * 3,
+    momenta=((6.0, 31**0.5, 0.0, 0.0), (0.0, 0.0, 3.0, 0.0)),
+)
+print(integrand([2.0, 0.3, 0.4]))
+```
+
+The input loop momenta are Cartesian spatial vectors with shape `(..., 3)`. The
+complex output has shape `(...,)` and represents the integrand with respect to
+`d³k`, so include the Jacobian when changing variables. The callable uses the
+frame and loop routing of the supplied momenta.
+
+The thesis denotes the real center of the local subtraction window by `μ`
+and its radial half-width by `λ` (§4.1). In the default variable-width
+sliver, `μ = Re(r_star)` and `λ` shrinks as the pole moves off the real axis.
+The package's default `subtraction_width` is half the center-of-momentum
+energy, `sqrt((p1 + p2)²) / 2`, for timelike total momentum. Otherwise it is
+half the largest scale from the absolute squared invariants, with a mass scale
+fallback if they all vanish. With `subtraction_mask="disk"`, the half-width is
 `sqrt(subtraction_width**2 - Im(r_star)**2)`. The window is empty when
 `abs(Im(r_star)) >= subtraction_width`. The analytic addback is smeared with a
 Gaussian in the radial coordinate, with standard deviation equal to
-`subtraction_width` by default.
+`subtraction_width` by default. This Gaussian is the scaling function
+`g_exp` in §4.3, normalized with the radial measure `r² dr`. The thesis writes
+its width parameter as `Λ`, where `Λ = sqrt(2) × integrated_width`.
 
 Use `counterterm_center="origin"` to center the radial window at
 `counterterm_origin`, and `subtraction_mask="interval"` to keep the full
@@ -103,18 +131,50 @@ At the single point `counterterm_origin`, the callable uses the unsubtracted
 value because the radial direction is undefined. Infrared-divergent kinematics
 require a separate treatment.
 
-The same callable works with the package's VEGAS integrator.
+### Automatic subtraction origin
+
+The origin `k₀` in Eq. (4.6) sets the point from which the evaluator casts radial
+lines. The subtraction-window center `μ` is a scalar position along each line.
+
+Appendix C of the thesis locates a contact point for a **scan**. Choose the
+two facing E-surface roots along the z-axis, bisect the scan parameter until
+they coincide, and reuse that point as the radial origin across the scan.
+`ThresholdFinder.find_origin` implements that procedure. The anomalous-threshold
+notebook reproduces the thesis result at `sqrt(p2²) ≈ 201.904892331` GeV, with
+the origin at `z ≈ 37.43245959` GeV.
+
+For a single kinematic point, the constructor applies the same requirement
+using the real-mass E-surfaces. It keeps zero if zero is inside all active
+surfaces or if there are no active surfaces. Otherwise it searches the line or
+plane of the propagator offsets for the point minimizing the largest ratio
+`(E_i + E_j) / abs(q_i⁰ - q_j⁰)` among active pairs. A ratio below one means
+the point is inside that surface. If one surface is disjoint from an
+overlapping pair, the constructor can choose a common interior point for the
+pair. If no common interior is available, it uses the point of closest approach
+in this normalized-energy measure.
+
+Inspect the choice with `integrand.context.origin[1:]` or pass a fixed origin
+with `counterterm_origin=(x, y, z)`.
+
+### Integration and lower-level access
+
+The VEGAS wrapper uses the hemisphere and signed radial variable from §5.1.
+Center the sampling map on `k₀` so its Jacobian uses the same radius as the
+counterterm.
 
 ```python
+from functools import partial
+
 from complex_triangle.context import spherical
 from complex_triangle.integrator import ComplexIntegrator
 
-result = ComplexIntegrator(3).integrate(integrand, spherical, 10, 3000)
+sample = partial(spherical, origin=integrand.context.origin[1:])
+result = ComplexIntegrator(3).integrate(integrand, sample, 10, 3000)
 print(result)
 print(integrand.context.get_reference())
 ```
 
-For explicit external four-momenta or custom symbolic expressions, use
+For custom symbolic expressions, use
 `TriangleIntegrandContext` and `TriangleIntegrandEvaluator` from
 `complex_triangle.context`. `IntegrandBuilder` exposes centered and sliver regions,
 Gaussian and step masks, complex-distance bounds, and per-sample threshold
@@ -130,16 +190,20 @@ library cache or working-directory-dependent compilation. Disabled terms are
 conditional so an irrelevant singular counterterm does not contaminate an
 unsubtracted evaluation. Complex fast-math is disabled to retain branch choices.
 
-The complex VEGAS integrator trains on the magnitude by default and retains
-separate real, imaginary and absolute estimates. Non-finite samples raise an
-error instead of being silently discarded. Results expose `complex_result()`,
-`err_abs()`, `relative_abs_err()` (relative to the integral of the magnitude),
-and `rsd()`.
+As in §5.1, VEGAS trains on the integrand magnitude by default and estimates the
+real and imaginary components separately. It also estimates the integral of
+the magnitude. `err_abs()` combines the component standard errors in
+quadrature. `relative_abs_err()` divides that error by the estimated integral
+of the magnitude, and the current notebooks plot `rsd()`, which multiplies
+that ratio by `sqrt(N)` for `N` samples. This spells out the repository's
+convention alongside the thesis's shorthand in Eq. (5.1).
 
 ## Reference integrals
 
 `complex_triangle.reference` uses [`symbolica.community.hepkit.oneloop`](https://symbolica.io/docs/python_api/community/hepkit/oneloop/)
 from the published Symbolica package.
+This provides the OneLOop comparison used in §5.2. The thesis accessed OneLOop
+through OneLOopBridge (Appendix B).
 Inputs are squared real invariants and squared complex masses with nonpositive
 imaginary parts. Coefficients are ordered finite, simple pole, double pole.
 The conversion to this project's normalization is `-1/(16*pi**2)`.
