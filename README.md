@@ -30,8 +30,10 @@ licensing requirements apply.
 
 Complex Triangle defaults to `backend="compiled"`, which uses [Symbolica's C++
 compiler path](https://symbolica.io/docs/python_api/Evaluator/) to build and load
-a shared library. The build runs in a temporary directory and the loaded
-evaluator is reused within the Python process. Choose `backend="jit"` for
+a shared library. The library is cached in `$XDG_CACHE_HOME/complex-triangle`
+(`~/.cache/complex-triangle` by default), so later Python processes load it
+without compiling again. Delete that directory to force a rebuild. Choose
+`backend="jit"` for
 Symbolica's in-memory JIT or `backend="interpreter"` for its optimized interpreter.
 If the selected accelerated backend fails, the package warns and switches
 directly to the interpreter. Read `integrand.backend` for the active backend.

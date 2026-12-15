@@ -1,20 +1,30 @@
 """Shape-aware access to Symbolica's numerical evaluation backends."""
 
+import os
+import platform
+import sys
 from collections.abc import Sequence
 from functools import lru_cache
+from hashlib import sha256
+from importlib.metadata import version
+from inspect import getsource
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
 from warnings import warn
 
 import numpy as np
-from symbolica import Expression
+from symbolica import CompiledComplexEvaluator, Expression
 
 from .runtime import jit_supported
 from .symbolic import function_definitions
 from .symbolica_vectors import SymbolicaVec
 
 EvaluationBackend = Literal["compiled", "jit", "interpreter"]
+
+_COMPILE_OPTIONS = dict(
+    inline_asm="none", native=False, compiler_flags=["-fno-fast-math"]
+)
 
 
 @lru_cache(maxsize=32)
@@ -39,20 +49,67 @@ def _build(expressions, parameters, jit):
     )
 
 
-def _compile_cpp(evaluator):
+def _cache_directory():
+    """Return the per-user library cache, or None if it cannot be written."""
+    try:
+        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+        directory = cache / "complex-triangle"
+        directory.mkdir(parents=True, exist_ok=True)
+    except (OSError, RuntimeError):
+        return None
+    return directory if os.access(directory, os.W_OK) else None
+
+
+def _library_name(expressions, parameters):
+    # Name the library after everything that determines the generated code, so
+    # a changed integrand, toolchain option, or platform never reuses a stale build.
+    key = repr(
+        (
+            [expression.to_canonical_string() for expression in expressions],
+            [parameter.to_canonical_string() for parameter in parameters],
+            getsource(function_definitions),
+            _COMPILE_OPTIONS,
+            version("symbolica"),
+            sys.platform,
+            platform.machine(),
+        )
+    )
+    return f"{sha256(key.encode()).hexdigest()}.so"
+
+
+def _compile_cpp(evaluator, library=None):
+    """Build the evaluator, keeping the shared library at `library` if given."""
     with TemporaryDirectory(
-        prefix="complex-triangle-", ignore_cleanup_errors=True
+        prefix="complex-triangle-",
+        dir=library and library.parent,
+        ignore_cleanup_errors=True,
     ) as directory:
         build = Path(directory)
-        return evaluator.compile(
+        compiled = evaluator.compile(
             "integrand",
             str(build / "integrand.cpp"),
             str(build / "integrand.so"),
             "complex",
-            inline_asm="none",
-            native=False,
-            compiler_flags=["-fno-fast-math"],
+            **_COMPILE_OPTIONS,
         )
+        if library is not None:
+            # Renaming within the cache keeps concurrent runs off partial files.
+            os.replace(build / "integrand.so", library)
+        return compiled
+
+
+def _load_or_compile(evaluator, expressions, parameters):
+    """Reuse the library built by an earlier process, compiling only on a miss."""
+    directory = _cache_directory()
+    if directory is None:
+        return _compile_cpp(evaluator)
+    library = directory / _library_name(expressions, parameters)
+    if library.exists():
+        try:
+            return CompiledComplexEvaluator.load(str(library), "integrand")
+        except ValueError:
+            pass  # Rebuild a library that can no longer be loaded.
+    return _compile_cpp(evaluator, library)
 
 
 def _try_backend(backend, operation, *args):
@@ -89,7 +146,9 @@ def _select_backend(expressions, parameters, backend):
 
     evaluator = _build(expressions, parameters, False)
     if backend == "compiled":
-        compiled = _try_backend("compiled", _compile_cpp, evaluator)
+        compiled = _try_backend(
+            "compiled", _load_or_compile, evaluator, expressions, parameters
+        )
         if compiled is not None:
             return evaluator, compiled.evaluate, "compiled"
 

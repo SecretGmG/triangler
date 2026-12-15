@@ -72,9 +72,33 @@ def test_default_compiled_backend_matches_interpreter():
         )
 
 
+def test_compiled_library_is_reused_without_recompiling(monkeypatch, tmp_path):
+    def unexpected_compile(evaluator, library=None):
+        raise AssertionError("The cached library should have been loaded.")
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    x = S("cached_library_x")
+    first = WrappedEvaluator(x**2 + 1, [x])
+    if first.backend != "compiled":
+        pytest.skip("The native C++ evaluator could not be built.")
+    assert len(list(tmp_path.glob("complex-triangle/*.so"))) == 1
+
+    # A new process starts with empty in-memory caches.
+    wrapped_eval._select_backend.cache_clear()
+    monkeypatch.setattr(wrapped_eval, "_compile_cpp", unexpected_compile)
+    second = WrappedEvaluator(x**2 + 1, [x])
+    assert second.backend == "compiled"
+    np.testing.assert_array_equal(second.evaluate([[2, 3]]), [5, 10])
+
+    # A different expression must not reuse that library.
+    with pytest.warns(RuntimeWarning, match="Using the interpreter"):
+        other = WrappedEvaluator(x**2 + 2, [x])
+    assert other.backend == "interpreter"
+
+
 @pytest.mark.parametrize("backend", ["compiled", "jit"])
 def test_backend_fallback_during_initialization(monkeypatch, backend):
-    def missing_compiler(evaluator):
+    def missing_compiler(evaluator, library=None):
         raise OSError("C++ compiler unavailable")
 
     monkeypatch.setattr(wrapped_eval, "_compile_cpp", missing_compiler)
